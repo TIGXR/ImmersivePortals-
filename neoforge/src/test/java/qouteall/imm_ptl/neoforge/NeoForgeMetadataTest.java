@@ -1,12 +1,18 @@
 package qouteall.imm_ptl.neoforge;
 
+import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
+import org.apache.maven.artifact.versioning.VersionRange;
 import org.junit.jupiter.api.Test;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -64,6 +70,48 @@ class NeoForgeMetadataTest {
             assertTrue(raw.contains("public net.minecraft.server.MinecraftServer storageSource"));
             assertTrue(raw.contains("public net.minecraft.client.renderer.pipeline.RenderPipelines GLOBALS_SNIPPET"));
             assertTrue(raw.contains("public net.minecraft.client.multiplayer.ClientChunkCache storage"));
+        }
+    }
+
+    @Test
+    void neoforgeAndDimlibVersionRangesAccept26_4BetaReleases() throws Exception {
+        Pattern nfRangePattern = Pattern.compile(
+            "modId\\s*=\\s*\"neoforge\"[\\s\\S]*?versionRange\\s*=\\s*\"([^\"]+)\""
+        );
+
+        String ipToml;
+        try (InputStream is = getClass().getClassLoader().getResourceAsStream("META-INF/neoforge.mods.toml")) {
+            assertNotNull(is, "META-INF/neoforge.mods.toml must exist on classpath");
+            ipToml = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        String dimlibToml = Files.readString(
+            Path.of("..", "dimlib-neoforge", "src", "main", "resources", "META-INF", "neoforge.mods.toml"),
+            StandardCharsets.UTF_8
+        );
+
+        for (String[] entry : new String[][]{
+            {"immersive_portals", ipToml},
+            {"dimlib", dimlibToml}
+        }) {
+            Matcher m = nfRangePattern.matcher(entry[1]);
+            assertTrue(m.find(), "Missing neoforge dependency versionRange in " + entry[0]);
+            VersionRange range = VersionRange.createFromVersionSpec(m.group(1));
+            assertTrue(
+                range.containsVersion(new DefaultArtifactVersion("26.4.0.0-beta")),
+                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.0.0-beta"
+            );
+            assertTrue(
+                range.containsVersion(new DefaultArtifactVersion("26.4.0.12-beta")),
+                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.0.12-beta"
+            );
+            assertTrue(
+                range.containsVersion(new DefaultArtifactVersion("26.4.0")),
+                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.0"
+            );
+            assertFalse(
+                range.containsVersion(new DefaultArtifactVersion("26.3.0.119")),
+                entry[0] + " neoforge versionRange " + m.group(1) + " must reject 26.3.0.119"
+            );
         }
     }
 }
