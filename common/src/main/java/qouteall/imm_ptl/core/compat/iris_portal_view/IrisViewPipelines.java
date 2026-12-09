@@ -301,11 +301,15 @@ public final class IrisViewPipelines {
     }
 
     private static TextureTarget ensureSizedTarget(@Nullable TextureTarget existing, int width, int height) {
-        if (existing != null && existing.width == width && existing.height == height) {
-            return existing;
-        }
         if (existing != null) {
-            existing.destroyBuffers();
+            if (existing.width != width || existing.height != height) {
+                // Resize in-place so Iris' MixinRenderTarget increments depthBufferVersion on this
+                // TextureTarget and RenderTargets.resizeIfNeeded(...) updates currentDepthTexture.
+                // Destroying and constructing a fresh TextureTarget resets depthBufferVersion to 0,
+                // which leaves Iris sampling the old smaller depth texture after window resize.
+                existing.resize(width, height);
+            }
+            return existing;
         }
         return new TextureTarget("Portal view (Iris)", width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
     }

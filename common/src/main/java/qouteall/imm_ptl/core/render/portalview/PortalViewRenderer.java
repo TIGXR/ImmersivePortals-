@@ -904,6 +904,24 @@ public class PortalViewRenderer {
     // (MixinLevelRenderer_Portal) switches to the oblique one for terrain, entities, clouds, ...
     private static GpuBufferSlice pendingObliqueSlice = null;
     private static Matrix4f pendingNormalProjection = null;
+    private static @org.jetbrains.annotations.Nullable Matrix4f savedModelViewBeforeViews = null;
+
+    /**
+     * Unwinds any leaked pushes on {@link RenderSystem#getModelViewStack()} after a failed portal view
+     * and restores the matrix captured before portal rendering began.
+     */
+    public static void restoreModelViewStack(
+        org.joml.Matrix4fStack stack,
+        @org.jetbrains.annotations.Nullable org.joml.Matrix4fc saved
+    ) {
+        if (stack == null) {
+            return;
+        }
+        stack.clear();
+        if (saved != null) {
+            stack.set(saved);
+        }
+    }
 
     public static GpuBufferSlice getPendingObliqueSlice() {
         return pendingObliqueSlice;
@@ -965,6 +983,7 @@ public class PortalViewRenderer {
         mainLevelProjectionType = null;
         pendingObliqueSlice = null;
         pendingNormalProjection = null;
+        savedModelViewBeforeViews = null;
         lastIrisPipelineGeneration = -1;
         compiledNewIrisPipelineThisFrame = false;
         liveShaderViewsThisFrame = 0;
@@ -1161,6 +1180,10 @@ public class PortalViewRenderer {
         CameraRenderState savedMainCameraState = new CameraRenderState();
         VrCameraPolicy.copyCameraRenderState(mainCameraState, savedMainCameraState);
 
+        Matrix4f savedMainModelView = new Matrix4f(RenderSystem.getModelViewStack());
+        savedModelViewBeforeViews = savedMainModelView;
+        boolean anyViewFailed = false;
+        boolean viewsLoopCompleted = false;
         isRenderingViews = true;
         try {
             Profiler.get().push("imm_ptl_portal_views");
@@ -1222,6 +1245,7 @@ public class PortalViewRenderer {
                     }
                 }
                 catch (Throwable e) {
+                    anyViewFailed = true;
                     recoverFromFailedView(gameRenderer);
                     if (irisViewsThisFrame) {
                         onIrisViewFailure(portal, e);
@@ -1243,8 +1267,13 @@ public class PortalViewRenderer {
                 }
             }
             Profiler.get().pop();
+            viewsLoopCompleted = true;
         }
         finally {
+            if (anyViewFailed || !viewsLoopCompleted) {
+                restoreModelViewStack(RenderSystem.getModelViewStack(), savedMainModelView);
+            }
+            savedModelViewBeforeViews = null;
             isRenderingViews = false;
             currentViewIsIris = false;
             activeTarget = null;
@@ -1290,6 +1319,7 @@ public class PortalViewRenderer {
         activeTarget = null;
         activeLightmap = null;
         pendingObliqueSlice = null;
+        restoreModelViewStack(RenderSystem.getModelViewStack(), savedModelViewBeforeViews);
         qouteall.imm_ptl.core.compat.voxy_compatibility.VoxyCompat.clearCapturedIrisViewportIfActive();
         // the failed LevelRenderer.render left vanilla's shared feature frame open, which would crash the
         // next render ("PreparedFrame already in use"): release it
@@ -1959,6 +1989,7 @@ public class PortalViewRenderer {
             currentViewIsIris = irisView;
             boolean irisEnded = false;
             boolean renderedSuccessfully = false;
+            Matrix4f savedRenderModelView = new Matrix4f(RenderSystem.getModelViewStack());
             try {
                 if (irisView) {
                     // Iris' LevelRenderer hook now gets this view's pooled camera pipeline (reused or created on first use)
@@ -2005,6 +2036,9 @@ public class PortalViewRenderer {
                 }
             }
             finally {
+                if (!renderedSuccessfully) {
+                    restoreModelViewStack(RenderSystem.getModelViewStack(), savedRenderModelView);
+                }
                 currentViewIsIris = prevCurrentViewIsIris;
                 extractorAccess.ip_invalidateFrustumCache();
                 if (irisView && !irisEnded) {

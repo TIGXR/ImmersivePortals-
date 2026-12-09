@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PortalViewIrisLifecycleTest {
@@ -535,5 +536,110 @@ class PortalViewIrisLifecycleTest {
         assertTrue(callsUnpinTarget, "PortalViewRenderer must unpin nested Iris targets via unpinPortalViewTarget");
         assertTrue(liveShaderViewsWritesInInner >= 2, "renderPortalViewInner must both reserve and roll back liveShaderViewsThisFrame on null target");
         assertTrue(writesPlaceholderOnlyInInner, "renderPortalViewInner must mark deferred parent fallback views with placeholderOnly");
+
+        // Bug 2 bytecode contract: recoverFromFailedView, onBeforeExtract, and renderLevelInto must unwind ModelViewStack
+        boolean restoreInRecover = false;
+        boolean restoreInOnBeforeExtract = false;
+        boolean restoreInRenderLevelInto = false;
+        for (MethodNode m : node.methods) {
+            for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof MethodInsnNode mi
+                    && "qouteall/imm_ptl/core/render/portalview/PortalViewRenderer".equals(mi.owner)
+                    && "restoreModelViewStack".equals(mi.name)) {
+                    if ("recoverFromFailedView".equals(m.name)) {
+                        restoreInRecover = true;
+                    }
+                    else if ("onBeforeExtract".equals(m.name)) {
+                        restoreInOnBeforeExtract = true;
+                    }
+                    else if ("renderLevelInto".equals(m.name)) {
+                        restoreInRenderLevelInto = true;
+                    }
+                }
+            }
+        }
+        assertTrue(restoreInRecover, "recoverFromFailedView must call restoreModelViewStack");
+        assertTrue(restoreInOnBeforeExtract, "onBeforeExtract must call restoreModelViewStack on failure");
+        assertTrue(restoreInRenderLevelInto, "renderLevelInto must call restoreModelViewStack when render fails");
+    }
+
+    @Test
+    void restoreModelViewStackUnwindsLeakedPushesAndRestoresSavedMatrix() {
+        org.joml.Matrix4fStack stack = new org.joml.Matrix4fStack(4);
+        org.joml.Matrix4f savedIdentity = new org.joml.Matrix4f(stack);
+
+        // Simulate a failed LevelRenderer.addMainPass that pushed portal camera rotations without popping
+        stack.pushMatrix().rotateY(0.75f).rotateX(-0.4f).translate(1.0f, -2.0f, 3.0f);
+        stack.pushMatrix().rotateZ(1.1f);
+
+        PortalViewRenderer.restoreModelViewStack(stack, savedIdentity);
+        assertTrue(stack.equals(savedIdentity, 1e-6f), "Stack matrix must be restored to saved identity");
+        assertThrows(IllegalStateException.class, stack::popMatrix, "Stack depth must be unwound back to 0");
+
+        // Verify all stack slots are usable again (no leaked depth toward max stack size)
+        for (int i = 0; i < 3; i++) {
+            stack.pushMatrix();
+        }
+        for (int i = 0; i < 3; i++) {
+            stack.popMatrix();
+        }
+
+        // Verify non-identity saved matrix is preserved and null saved resets cleanly to identity
+        org.joml.Matrix4f customSaved = new org.joml.Matrix4f().translate(4.0f, 5.0f, 6.0f);
+        stack.set(customSaved);
+        stack.pushMatrix().rotateX(0.9f);
+        PortalViewRenderer.restoreModelViewStack(stack, customSaved);
+        assertTrue(stack.equals(customSaved, 1e-6f), "Stack matrix must match saved non-identity transform");
+        assertThrows(IllegalStateException.class, stack::popMatrix);
+
+        stack.pushMatrix().rotateY(0.5f);
+        PortalViewRenderer.restoreModelViewStack(stack, null);
+        assertTrue(stack.equals(new org.joml.Matrix4f(), 1e-6f), "Null saved matrix must restore identity");
+        assertThrows(IllegalStateException.class, stack::popMatrix);
+
+        // Null stack must be a safe no-op
+        PortalViewRenderer.restoreModelViewStack(null, customSaved);
+    }
+
+    @Test
+    void irisViewPipelinesEnsureSizedTargetResizesInPlaceWithoutDestroyingTarget() throws Exception {
+        ClassNode node;
+        try (InputStream in = PortalViewIrisLifecycleTest.class.getClassLoader().getResourceAsStream(
+            "qouteall/imm_ptl/core/compat/iris_portal_view/IrisViewPipelines.class"
+        )) {
+            assertNotNull(in, "Compiled IrisViewPipelines.class not found");
+            node = new ClassNode();
+            new ClassReader(in).accept(node, 0);
+        }
+
+        MethodNode ensureSizedTarget = null;
+        for (MethodNode m : node.methods) {
+            if ("ensureSizedTarget".equals(m.name)) {
+                ensureSizedTarget = m;
+                break;
+            }
+        }
+        assertNotNull(ensureSizedTarget, "IrisViewPipelines.ensureSizedTarget method not found");
+
+        boolean callsResizeInPlace = false;
+        boolean callsDestroyBuffers = false;
+        for (AbstractInsnNode insn = ensureSizedTarget.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof MethodInsnNode mi) {
+                if ("resize".equals(mi.name) && "(II)V".equals(mi.desc)) {
+                    callsResizeInPlace = true;
+                }
+                if ("destroyBuffers".equals(mi.name)) {
+                    callsDestroyBuffers = true;
+                }
+            }
+        }
+        assertTrue(
+            callsResizeInPlace,
+            "ensureSizedTarget must call existing.resize(width, height) in-place so Iris bumps depthBufferVersion"
+        );
+        assertFalse(
+            callsDestroyBuffers,
+            "ensureSizedTarget must NOT destroy and replace an existing TextureTarget on window resize"
+        );
     }
 }
