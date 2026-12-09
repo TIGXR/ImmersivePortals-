@@ -67,7 +67,7 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     private static final String LEVEL_RENDERER_RENDER_DESC =
         "(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Z"
             + "Lnet/minecraft/client/renderer/state/level/CameraRenderState;"
-            + "Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V";
+            + "Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Z)V";
     private static final String EC_IGNORES_CULLING_DESC =
         "(Lnet/minecraft/world/entity/Entity;)Z";
 
@@ -94,6 +94,14 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
         "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
             + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
             + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lcom/mojang/renderpearl/api/vertex/VertexFormat;"
+            + "Lnet/irisshaders/iris/gl/state/ShaderAttributeInputs;Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;"
+            + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
+            + "ZZZZLnet/irisshaders/iris/uniforms/custom/CustomUniforms;Lnet/irisshaders/iris/pipeline/transform/Patch;)"
+            + "Lnet/irisshaders/iris/pipeline/programs/ShaderSupplier;";
+    private static final String SHADER_CREATOR_CREATE_DESC_1_12_MC26_4 =
+        "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
+            + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
+            + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lcom/mojang/blaze3d/vertex/VertexFormat;"
             + "Lnet/irisshaders/iris/gl/state/ShaderAttributeInputs;Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;"
             + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
             + "ZZZZLnet/irisshaders/iris/uniforms/custom/CustomUniforms;Lnet/irisshaders/iris/pipeline/transform/Patch;)"
@@ -505,7 +513,8 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
 
     static boolean matchesIrisShaderCreator(ClassNode node) {
         return matchesIrisShaderCreatorDesc(node, SHADER_CREATOR_CREATE_DESC_1_11)
-            || matchesIrisShaderCreatorDesc(node, SHADER_CREATOR_CREATE_DESC_1_12);
+            || matchesIrisShaderCreatorDesc(node, SHADER_CREATOR_CREATE_DESC_1_12)
+            || matchesIrisShaderCreatorDesc(node, SHADER_CREATOR_CREATE_DESC_1_12_MC26_4);
     }
 
     private static boolean matchesIrisShaderCreatorDesc(ClassNode node, String createDesc) {

@@ -31,10 +31,9 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
-    api("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
+    compileOnly("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
         exclude(group: 'net.fabricmc.fabric-api')
     }
-    include "me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}"
 
     compileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
     localRuntime "com.terraformersmc:modmenu:${project.modmenu_version}"
@@ -55,6 +54,9 @@ dependencies {
     testImplementation(platform('org.junit:junit-bom:5.10.0'))
     testImplementation('org.junit.jupiter:junit-jupiter')
     testRuntimeOnly('org.junit.platform:junit-platform-launcher')
+    testImplementation("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
+        exclude(group: 'net.fabricmc.fabric-api')
+    }
     testImplementation "${project.sodium_fabric_path}"
     testImplementation "${project.iris_fabric_path}"
 }

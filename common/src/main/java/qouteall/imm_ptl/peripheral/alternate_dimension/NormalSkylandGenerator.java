@@ -92,10 +92,18 @@ public class NormalSkylandGenerator extends NoiseBasedChunkGenerator {
         this.noiseParametersHolderGetter = noiseParametersHolderGetter;
         this.seed = seed;
         
-        this.delegatedRandomState = RandomState.create(
+        NoiseGeneratorSettings delegateSettings = delegate.generatorSettings().value();
+        net.minecraft.world.level.levelgen.NoiseSettings delegateNoiseSettings = delegateSettings.noiseSettings();
+        this.delegatedRandomState = new RandomState(
             noiseParametersHolderGetter,
             seed,
-            delegate.generatorSettings().value()
+            delegateSettings.useLegacyRandomSource(),
+            delegateSettings.noiseRouter(),
+            new net.minecraft.world.level.levelgen.VerticalAnchor.Context(
+                delegateNoiseSettings.minY(),
+                delegateNoiseSettings.height(),
+                delegateSettings.seaLevel()
+            )
         );
     }
     
@@ -123,7 +131,6 @@ public class NormalSkylandGenerator extends NoiseBasedChunkGenerator {
         
         NoiseGeneratorSettings usedSkylandNGS = new NoiseGeneratorSettings(
             intrinsicSkylandNGS.noiseSettings(),
-            intrinsicSkylandNGS.defaultBlock(),
             intrinsicSkylandNGS.defaultFluid(),
             // 26.2+: vanilla removed noNewCaves; the vanilla floating_islands router is already end-like, so it is used as is
             intrinsicSkylandNGS.noiseRouter(),
@@ -167,12 +174,11 @@ public class NormalSkylandGenerator extends NoiseBasedChunkGenerator {
         Blender blender,
         RandomState randomState,
         StructureManager structureManager,
-        BiomeManager biomeManager,
-        WorldGenRegion worldGenRegion,
+        @org.jetbrains.annotations.Nullable WorldGenRegion worldGenRegion,
         Set<Holder<Biome>> possibleBiomes
     ) {
         return delegate.buildTerrain(
-            chunkAccess, blender, delegatedRandomState, structureManager, biomeManager, worldGenRegion, possibleBiomes
+            chunkAccess, blender, delegatedRandomState, structureManager, worldGenRegion, possibleBiomes
         );
     }
     

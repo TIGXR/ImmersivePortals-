@@ -26,8 +26,12 @@ dependencies {
     compileOnly("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
     compileOnly("${project.sodium_fabric_path}") {
         exclude(group: 'net.fabricmc.fabric-api')
+        exclude(group: 'net.fabricmc')
     }
-    compileOnly "${project.iris_neoforge_path}"
+    compileOnly("${project.iris_neoforge_path}") {
+        exclude(group: 'net.fabricmc.fabric-api')
+        exclude(group: 'net.fabricmc')
+    }
 
     testImplementation(platform('org.junit:junit-bom:5.10.0'))
     testImplementation('org.junit.jupiter:junit-jupiter')
@@ -37,8 +41,12 @@ dependencies {
     testImplementation("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
     testImplementation("${project.sodium_fabric_path}") {
         exclude(group: 'net.fabricmc.fabric-api')
+        exclude(group: 'net.fabricmc')
     }
-    testImplementation "${project.iris_neoforge_path}"
+    testImplementation("${project.iris_neoforge_path}") {
+        exclude(group: 'net.fabricmc.fabric-api')
+        exclude(group: 'net.fabricmc')
+    }
 }
 
 test {

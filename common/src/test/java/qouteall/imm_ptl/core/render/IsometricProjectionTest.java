@@ -98,13 +98,13 @@ class IsometricProjectionTest {
         assertTrue(renderLevelSetProjCalls >= 1);
 
         ClassNode camNode = readClassNode("net/minecraft/client/Camera.class");
-        boolean hasCullProj = camNode.methods.stream().anyMatch(
-            m -> m.name.equals("createProjectionMatrixForCulling") && m.desc.equals("()Lorg/joml/Matrix4f;")
+        boolean hasCullFrustum = camNode.methods.stream().anyMatch(
+            m -> m.name.equals("createCullFrustum") && m.desc.equals("()Lnet/minecraft/client/renderer/culling/Frustum;")
         );
         boolean hasViewRotProj = camNode.methods.stream().anyMatch(
             m -> m.name.equals("getViewRotationProjectionMatrix") && m.desc.equals("(Lorg/joml/Matrix4f;)Lorg/joml/Matrix4f;")
         );
-        assertTrue(hasCullProj);
+        assertTrue(hasCullFrustum);
         assertTrue(hasViewRotProj);
 
         try (InputStream in = IsometricProjectionTest.class.getClassLoader().getResourceAsStream("imm_ptl.mixins.json")) {

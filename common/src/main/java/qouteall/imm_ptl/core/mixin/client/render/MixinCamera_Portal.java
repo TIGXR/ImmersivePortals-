@@ -1,7 +1,9 @@
 package qouteall.imm_ptl.core.mixin.client.render;
 
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.Projection;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -50,9 +52,22 @@ public abstract class MixinCamera_Portal implements IEPortalCamera {
     @Final
     private Quaternionf rotation;
     @Shadow
+    @Final
+    private Projection projection;
+    @Shadow
     private Frustum cullFrustum;
     @Shadow
+    @Final
+    private Matrix4f cachedViewRotMatrix;
+    @Shadow
     private int matrixPropertiesDirty;
+    @Shadow
+    private float fov;
+    @Shadow
+    private float depthFar;
+    @Shadow
+    @Final
+    private Minecraft minecraft;
     // the probe caches the environment (fog, sky colour, ...) of the level the camera is in
     @Shadow
     @Mutable
@@ -117,14 +132,25 @@ public abstract class MixinCamera_Portal implements IEPortalCamera {
     @Shadow
     public abstract Matrix4f getViewRotationMatrix(Matrix4f dest);
 
-    @Shadow
-    private Matrix4f createProjectionMatrixForCulling() {
-        throw new AssertionError();
-    }
-
     @Override
     public Matrix4f ip_createProjectionMatrixForCulling() {
-        return this.createProjectionMatrixForCulling();
+        if (TransformationManager.isIsometricView) {
+            return TransformationManager.getIsometricCullingProjection();
+        }
+        Matrix4f currentProj = this.projection.getMatrix(new Matrix4f());
+        if (Math.abs(currentProj.m20()) > 1.0e-4f || Math.abs(currentProj.m21()) > 1.0e-4f) {
+            return currentProj;
+        }
+        float fovForCulling = Math.max(this.fov, (float) this.minecraft.options.fov().get().intValue());
+        int width = Math.max(1, this.minecraft.getWindow().getWidth());
+        int height = Math.max(1, this.minecraft.getWindow().getHeight());
+        return new Matrix4f().perspective(
+            fovForCulling * ((float) Math.PI / 180.0F),
+            (float) width / (float) height,
+            Camera.PROJECTION_Z_NEAR,
+            this.depthFar,
+            false
+        );
     }
 
     @Inject(method = "getViewRotationMatrix", at = @At("HEAD"), cancellable = true, order = 500)
@@ -135,10 +161,13 @@ public abstract class MixinCamera_Portal implements IEPortalCamera {
         }
     }
 
-    @Inject(method = "createProjectionMatrixForCulling", at = @At("HEAD"), cancellable = true)
-    private void ip_useIsometricCullingProjection(CallbackInfoReturnable<Matrix4f> cir) {
+    @Inject(method = "createCullFrustum", at = @At("HEAD"), cancellable = true)
+    private void ip_useIsometricCullingFrustum(CallbackInfoReturnable<Frustum> cir) {
         if (TransformationManager.isIsometricView) {
-            cir.setReturnValue(TransformationManager.getIsometricCullingProjection());
+            Matrix4f viewRot = this.getViewRotationMatrix(this.cachedViewRotMatrix);
+            Frustum frustum = new Frustum(viewRot, TransformationManager.getIsometricCullingProjection());
+            frustum.prepare(this.position.x, this.position.y, this.position.z);
+            cir.setReturnValue(frustum);
         }
     }
 

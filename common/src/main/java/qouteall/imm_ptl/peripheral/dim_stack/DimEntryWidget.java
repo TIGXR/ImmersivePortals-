@@ -26,7 +26,7 @@ import java.util.function.Consumer;
 public class DimEntryWidget extends ContainerObjectSelectionList.Entry<DimEntryWidget> {
     @Override
     public void extractContent(
-        net.minecraft.client.gui.GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float a
+        net.minecraft.client.gui.GuiGraphicsExtractor graphics, boolean hovered
     ) {
         Minecraft client = Minecraft.getInstance();
         int x = getContentX();
@@ -56,7 +56,7 @@ public class DimEntryWidget extends ContainerObjectSelectionList.Entry<DimEntryW
             }
             
             graphics.blit(
-                net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,
+                net.minecraft.client.gui.GuiPipeline.TEXTURED,
                 dimIconPath, 0, 0, 0.0F, 0.0F,
                 iconLen, iconLen,
                 iconLen, iconLen

@@ -9,7 +9,7 @@ public class IPModMenuConfigEntry implements ModMenuApi {
     
     @Override
     public ConfigScreenFactory<?> getModConfigScreenFactory() {
-        return IPConfigGUI::createClothConfigScreen;
+        return IPVanillaConfigScreen::new;
     }
     
 }

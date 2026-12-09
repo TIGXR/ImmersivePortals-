@@ -135,7 +135,7 @@ public class ChaosBiomeSource extends BiomeSource {
     }
     
     @Override
-    public BiomeResolver createResolver(Climate.Sampler sampler) {
+    public net.minecraft.world.level.biome.NoiseBiomeResolver createResolver(Climate.Sampler sampler) {
         return (x, y, z) -> getRandomBiome(x, z);
     }
     

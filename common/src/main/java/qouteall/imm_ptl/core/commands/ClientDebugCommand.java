@@ -701,9 +701,18 @@ public class ClientDebugCommand {
         }
         LevelExtractor extractor = ClientWorldLoader.WORLD_EXTRACTOR_MAP.get(dimension);
         if (extractor != null) {
-            String stats = extractor.sectionStatistics();
-            if (stats != null) {
-                return stats;
+            StringBuilder statsBuilder = new StringBuilder();
+            extractor.sectionStatistics((name, provider) -> {
+                net.minecraft.client.gui.components.debug.DebugFact fact =
+                    new net.minecraft.client.gui.components.debug.DebugFact();
+                provider.accept(fact);
+                if (!statsBuilder.isEmpty()) {
+                    statsBuilder.append(", ");
+                }
+                statsBuilder.append(name).append(": ").append(fact.result().getString());
+            });
+            if (!statsBuilder.isEmpty()) {
+                return statsBuilder.toString();
             }
         }
         ViewArea viewArea = worldRenderer != null ? worldRenderer.viewArea() : null;
@@ -913,15 +922,6 @@ public class ClientDebugCommand {
     }
 
     private static Screen createBestConfigScreen(Screen parent) {
-        if ("forge".equals(IPPlatform.get().getLoaderName())) {
-            return new IPVanillaConfigScreen(parent);
-        }
-        try {
-            Class<?> guiClass = Class.forName("qouteall.imm_ptl.core.platform_specific.IPConfigGUI");
-            return (Screen) guiClass.getMethod("createClothConfigScreen", Screen.class).invoke(null, parent);
-        }
-        catch (Throwable ignored) {
-            return new IPVanillaConfigScreen(parent);
-        }
+        return new IPVanillaConfigScreen(parent);
     }
 }

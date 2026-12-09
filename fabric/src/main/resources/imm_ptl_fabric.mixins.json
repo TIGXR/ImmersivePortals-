@@ -5,8 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [],
   "client": [
-    "client.MixinFabricClientPlayNetworkAddon",
-    "client.MixinFabricInvalidateRenderStateCallback"
+    "client.MixinFabricClientPlayNetworkAddon"
   ],
   "injectors": {
     "defaultRequire": 1

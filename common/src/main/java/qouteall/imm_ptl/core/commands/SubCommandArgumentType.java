@@ -12,17 +12,26 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
-import qouteall.imm_ptl.core.platform_specific.IPPlatform;
-import net.minecraft.commands.synchronization.SingletonArgumentInfo;
+import net.minecraft.commands.arguments.SerializableArgument;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import qouteall.imm_ptl.core.McHelper;
+import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
-public class SubCommandArgumentType implements ArgumentType<String> {
-    public static final SubCommandArgumentType instance = new SubCommandArgumentType();
+public class SubCommandArgumentType implements SerializableArgument.ContextFree<String> {
+    public static final SubCommandArgumentType INSTANCE = new SubCommandArgumentType();
+    public static final SerializableArgument.Type<SubCommandArgumentType> TYPE =
+        SerializableArgument.singletonType(INSTANCE);
+    public static final ArgumentType<String> instance = INSTANCE.toBrigadier();
+    
+    @Override
+    public SerializableArgument.Type<SubCommandArgumentType> type() {
+        return TYPE;
+    }
     
     @Override
     public String parse(StringReader reader) throws CommandSyntaxException {
@@ -41,13 +50,16 @@ public class SubCommandArgumentType implements ArgumentType<String> {
      * {@link CommandDispatcher#getCompletionSuggestions(ParseResults, int)}
      */
     @Override
-    public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
-        CommandNode<S> rootNode = context.getRootNode();
-        CommandDispatcher<S> commandDispatcher = new CommandDispatcher<>(((RootCommandNode<S>) rootNode));
+    @SuppressWarnings("unchecked")
+    public CompletableFuture<Suggestions> listSuggestions(
+        CommandContext<? extends SuggestionContext> context, SuggestionsBuilder builder
+    ) {
+        CommandNode<SuggestionContext> rootNode = (CommandNode<SuggestionContext>) context.getRootNode();
+        CommandDispatcher<SuggestionContext> commandDispatcher = new CommandDispatcher<>(((RootCommandNode<SuggestionContext>) rootNode));
         
-        S source = context.getSource();
+        SuggestionContext source = context.getSource();
         String remaining = builder.getRemaining();
-        ParseResults<S> parse = commandDispatcher.parse(remaining, source);
+        ParseResults<SuggestionContext> parse = commandDispatcher.parse(remaining, source);
         
         int deltaCursor = remaining.length();
         CompletableFuture<Suggestions> suggestionsFuture = commandDispatcher.getCompletionSuggestions(parse, deltaCursor);
@@ -77,8 +89,7 @@ public class SubCommandArgumentType implements ArgumentType<String> {
     public static void init() {
         IPPlatform.get().registerArgumentType(
             McHelper.newResourceLocation("imm_ptl:sub_command_argument_type"),
-            SubCommandArgumentType.class,
-            SingletonArgumentInfo.contextFree(() -> instance)
+            TYPE
         );
         
     }

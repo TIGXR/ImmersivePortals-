@@ -3,8 +3,7 @@ package qouteall.imm_ptl.core.platform_specific;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.serialization.Codec;
 import net.minecraft.client.Minecraft;
-import net.minecraft.commands.synchronization.ArgumentTypeInfo;
-import net.minecraft.commands.synchronization.ArgumentTypeInfos;
+import net.minecraft.commands.arguments.SerializableArgument;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
@@ -56,18 +55,16 @@ public class NeoForgeIPPlatform implements IPPlatform {
         }
     }
 
-    private record ArgumentTypeEntry<A extends ArgumentType<?>, T extends ArgumentTypeInfo.Template<A>>(
-        Identifier id, Class<? extends A> clazz, ArgumentTypeInfo<A, T> info
+    private record ArgumentTypeEntry<A extends SerializableArgument<?>>(
+        Identifier id, SerializableArgument.Type<A> type
     ) {
-        @SuppressWarnings("unchecked")
-        void register(RegisterEvent.RegisterHelper<ArgumentTypeInfo<?, ?>> helper) {
-            ArgumentTypeInfos.registerByClass((Class<A>) clazz, info);
-            helper.register(id, info);
+        void register(RegisterEvent.RegisterHelper<SerializableArgument.Type<?>> helper) {
+            helper.register(id, type);
         }
     }
 
     private static final List<DynamicRegistryEntry<?>> PENDING_DYNAMIC_REGISTRIES = new ArrayList<>();
-    private static final List<ArgumentTypeEntry<?, ?>> PENDING_ARGUMENT_TYPES = new ArrayList<>();
+    private static final List<ArgumentTypeEntry<?>> PENDING_ARGUMENT_TYPES = new ArrayList<>();
 
     public static void flushDynamicRegistries(NewDatapackRegistryEvent event) {
         for (DynamicRegistryEntry<?> entry : PENDING_DYNAMIC_REGISTRIES) {
@@ -77,7 +74,7 @@ public class NeoForgeIPPlatform implements IPPlatform {
 
     public static void flushArgumentTypes(RegisterEvent event) {
         event.register(Registries.COMMAND_ARGUMENT_TYPE, helper -> {
-            for (ArgumentTypeEntry<?, ?> entry : PENDING_ARGUMENT_TYPES) {
+            for (ArgumentTypeEntry<?> entry : PENDING_ARGUMENT_TYPES) {
                 entry.register(helper);
             }
         });
@@ -350,9 +347,9 @@ public class NeoForgeIPPlatform implements IPPlatform {
     }
 
     @Override
-    public <A extends ArgumentType<?>, T extends ArgumentTypeInfo.Template<A>> void registerArgumentType(
-        Identifier id, Class<? extends A> clazz, ArgumentTypeInfo<A, T> info
+    public <A extends SerializableArgument<?>> void registerArgumentType(
+        Identifier id, SerializableArgument.Type<A> type
     ) {
-        PENDING_ARGUMENT_TYPES.add(new ArgumentTypeEntry<>(id, clazz, info));
+        PENDING_ARGUMENT_TYPES.add(new ArgumentTypeEntry<>(id, type));
     }
 }

@@ -558,7 +558,7 @@ class PortalCompatMixinsTest {
             "IPCompatMixinPlugin.matchesLevelRendererRender must match live MC 26.3 LevelRenderer.render"
         );
 
-        // Verify Iris 1.11.7+26.3 and 1.12.3+26.3 ShaderCreator contracts
+        // Verify Iris 1.11.7+26.3, 1.12.3+26.3, and 1.12.3+26.4 ShaderCreator contracts
         String createDesc1_11 =
             "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
                 + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
@@ -576,9 +576,17 @@ class PortalCompatMixinsTest {
                 + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
                 + "ZZZZLnet/irisshaders/iris/uniforms/custom/CustomUniforms;Lnet/irisshaders/iris/pipeline/transform/Patch;)"
                 + "Lnet/irisshaders/iris/pipeline/programs/ShaderSupplier;";
+        String createDesc1_12_mc26_4 =
+            "(Lnet/irisshaders/iris/pipeline/WorldRenderingPipeline;Ljava/lang/String;Lnet/irisshaders/iris/pipeline/programs/ShaderKey;"
+                + "Lnet/irisshaders/iris/shaderpack/programs/ProgramSource;Lnet/irisshaders/iris/shaderpack/loading/ProgramId;"
+                + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lcom/mojang/blaze3d/vertex/VertexFormat;"
+                + "Lnet/irisshaders/iris/gl/state/ShaderAttributeInputs;Lnet/irisshaders/iris/uniforms/FrameUpdateNotifier;"
+                + "Lnet/irisshaders/iris/pipeline/IrisRenderingPipeline;Ljava/util/function/Supplier;Lnet/irisshaders/iris/gl/state/FogMode;"
+                + "ZZZZLnet/irisshaders/iris/uniforms/custom/CustomUniforms;Lnet/irisshaders/iris/pipeline/transform/Patch;)"
+                + "Lnet/irisshaders/iris/pipeline/programs/ShaderSupplier;";
         ClassNode shaderCreator = new ClassNode();
         assertFalse(IPCompatMixinPlugin.matchesIrisShaderCreator(shaderCreator));
-        for (String createDesc : List.of(createDesc1_11, createDesc1_12)) {
+        for (String createDesc : List.of(createDesc1_11, createDesc1_12, createDesc1_12_mc26_4)) {
             ClassNode candidate = new ClassNode();
             MethodNode createMethod = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "create", createDesc, null, null);
             createMethod.instructions.add(new MethodInsnNode(
@@ -601,6 +609,42 @@ class PortalCompatMixinsTest {
             candidate.methods.add(createMethod);
             assertTrue(IPCompatMixinPlugin.matchesIrisShaderCreator(candidate), "Expected ShaderCreator match for " + createDesc);
         }
+
+        // Verify live Iris 1.12.3+26.4 & Sodium 0.9.4+26.4 classes on test classpath match IPCompatMixinPlugin
+        assertTrue(
+            IPCompatMixinPlugin.matchesIrisShaderCreator(
+                readClassNode("net/irisshaders/iris/pipeline/programs/ShaderCreator.class")
+            ),
+            "IPCompatMixinPlugin.matchesIrisShaderCreator must match live Iris 1.12.3+26.4 ShaderCreator"
+        );
+        ClassNode liveCommonUniforms = readClassNode("net/irisshaders/iris/uniforms/CommonUniforms.class");
+        assertTrue(
+            IPCompatMixinPlugin.matchesIrisCommonUniforms(liveCommonUniforms),
+            "IPCompatMixinPlugin.matchesIrisCommonUniforms must match live Iris 1.12.3+26.4 CommonUniforms"
+        );
+        assertTrue(
+            IPCompatMixinPlugin.isIrisFrameUniformsContract(liveCommonUniforms),
+            "Live Iris 1.12.3+26.4 CommonUniforms must use FrameUniforms contract"
+        );
+        assertTrue(
+            IPCompatMixinPlugin.matchesIrisRenderingPipeline(
+                readClassNode("net/irisshaders/iris/pipeline/IrisRenderingPipeline.class")
+            ),
+            "IPCompatMixinPlugin.matchesIrisRenderingPipeline must match live Iris 1.12.3+26.4 IrisRenderingPipeline"
+        );
+        assertTrue(
+            IPCompatMixinPlugin.matchesSodiumWorldRenderer(
+                readClassNode("net/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer.class")
+            ),
+            "IPCompatMixinPlugin.matchesSodiumWorldRenderer must match live Sodium 0.9.4+26.4 SodiumWorldRenderer"
+        );
+        assertTrue(
+            IPCompatMixinPlugin.matchesSodiumLevelExtractor(
+                readClassNode("net/minecraft/client/renderer/extract/LevelExtractor.class"),
+                readClassNode("net/caffeinemc/mods/sodium/client/world/LevelRendererExtension.class")
+            ),
+            "IPCompatMixinPlugin.matchesSodiumLevelExtractor must match live MC 26.4 + Sodium 0.9.4"
+        );
 
         // MC 26.3 moved getViewBlockingState to LevelExtractor and InterpolationHandler became an interface
         ClassNode levelExtractor = readClassNode("net/minecraft/client/renderer/extract/LevelExtractor.class");

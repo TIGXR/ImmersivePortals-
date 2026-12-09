@@ -25,12 +25,7 @@ public final class SkyRendererTargets {
     }
 
     public static void sync(@Nullable LevelRenderer levelRenderer, @Nullable RenderTarget target) {
-        if (levelRenderer == null || target == null) {
-            return;
-        }
-        SkyRenderer skyRenderer = levelRenderer.skyRenderer();
-        if (skyRenderer != null && skyRenderer.renderTarget != target) {
-            skyRenderer.renderTarget = target;
-        }
+        // MC 26.4 removed SkyRenderer.renderTarget: SkyRenderer now draws into the RenderPass
+        // supplied by LevelRenderer for the active frame graph target.
     }
 }

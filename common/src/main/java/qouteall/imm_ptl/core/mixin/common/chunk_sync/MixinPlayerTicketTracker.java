@@ -12,7 +12,7 @@ public class MixinPlayerTicketTracker {
         method = {
             "Lnet/minecraft/server/level/DistanceManager$PlayerTicketTracker;onLevelChange(JII)V",
             "updateViewDistance",
-            "Lnet/minecraft/server/level/DistanceManager$PlayerTicketTracker;onLevelChange(JIZZ)V",
+            "Lnet/minecraft/server/level/DistanceManager$PlayerTicketTracker;onLevelChange(JZZ)V",
             "runAllUpdates"
         },
         at = @At("HEAD"),

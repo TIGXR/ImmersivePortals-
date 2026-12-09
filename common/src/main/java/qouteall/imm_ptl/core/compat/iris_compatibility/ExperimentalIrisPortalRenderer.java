@@ -129,7 +129,7 @@ public class ExperimentalIrisPortalRenderer extends PortalRenderer {
         GL11.glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
         
         GL11.glDisable(GL_STENCIL_TEST);
-        GlStateManager._enableDepthTest();
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
     }
     
     protected void renderPortals(Matrix4f modelView) {
@@ -232,8 +232,8 @@ public class ExperimentalIrisPortalRenderer extends PortalRenderer {
     private void clearDepthOfThePortalViewArea(
         Portal portal
     ) {
-        GlStateManager._enableDepthTest();
-        GlStateManager._depthMask(true);
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthMask(true);
         
         setStencilStateForWorldRendering();
         
@@ -260,7 +260,7 @@ public class ExperimentalIrisPortalRenderer extends PortalRenderer {
     public static void clampStencilValue(
         int maximumValue
     ) {
-        GlStateManager._depthMask(true);
+        GL11.glDepthMask(true);
         
         //NOTE GL_GREATER means ref > stencil
         //GL_LESS means ref < stencil
@@ -277,7 +277,7 @@ public class ExperimentalIrisPortalRenderer extends PortalRenderer {
         //do not manipulate the color buffer
         GL11.glColorMask(false, false, false, false);
         
-        GlStateManager._disableDepthTest();
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
         
         MyRenderHelper.renderScreenTriangle();
         
@@ -285,7 +285,7 @@ public class ExperimentalIrisPortalRenderer extends PortalRenderer {
         
         GL11.glColorMask(true, true, true, true);
         
-        GlStateManager._enableDepthTest();
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
     }
     
     private void setStencilStateForWorldRendering() {

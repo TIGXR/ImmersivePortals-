@@ -12,7 +12,7 @@ import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.RenderShape;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -60,7 +60,7 @@ public class PortalPlaceholderBlock extends Block {
             instance = new PortalPlaceholderBlock(
                 IPRegistryHelper.blockProps("nether_portal_block")
                     .noCollision()
-                    .sound(SoundType.GLASS)
+                    .sound(BlockSoundSets.GLASS)
                     .strength(1.0f, 0)
                     .noOcclusion()
                     .noLootTable()

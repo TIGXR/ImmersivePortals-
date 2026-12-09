@@ -68,9 +68,6 @@ public class DynamicDimensionsImpl {
         WorldData worldData = server.getWorldData();
         ServerLevelData serverLevelData = worldData.overworldData();
         
-        long seed = ((IMinecraftServer) server).dimlib_getWorldGenSettings().options().seed();
-        long obfuscatedSeed = BiomeManager.obfuscateSeed(seed);
-        
         DerivedLevelData derivedLevelData = new DerivedLevelData(
             worldData, serverLevelData
         );
@@ -82,8 +79,6 @@ public class DynamicDimensionsImpl {
             derivedLevelData,
             dimensionResourceKey,
             levelStem,
-            worldData.isDebugWorld(),
-            obfuscatedSeed,
             ImmutableList.of(),
             false // only true for overworld
         );

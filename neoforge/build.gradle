@@ -32,22 +32,30 @@ dependencies {
     api project(':dimlib-neoforge')
     jarJar project(':dimlib-neoforge')
 
-    api("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
-    jarJar("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
+    compileOnly("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
 
     compileOnly("${project.sodium_fabric_path}") {
         exclude(group: 'net.fabricmc.fabric-api')
+        exclude(group: 'net.fabricmc')
     }
-    compileOnly "${project.iris_neoforge_path}"
+    compileOnly("${project.iris_neoforge_path}") {
+        exclude(group: 'net.fabricmc.fabric-api')
+        exclude(group: 'net.fabricmc')
+    }
     compileOnly 'org.jetbrains:annotations:26.0.2'
 
     testImplementation(platform('org.junit:junit-bom:5.10.0'))
     testImplementation('org.junit.jupiter:junit-jupiter')
     testRuntimeOnly('org.junit.platform:junit-platform-launcher')
+    testImplementation("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
     testImplementation("${project.sodium_fabric_path}") {
         exclude(group: 'net.fabricmc.fabric-api')
+        exclude(group: 'net.fabricmc')
     }
-    testImplementation "${project.iris_neoforge_path}"
+    testImplementation("${project.iris_neoforge_path}") {
+        exclude(group: 'net.fabricmc.fabric-api')
+        exclude(group: 'net.fabricmc')
+    }
 }
 
 tasks.named('compileJava', JavaCompile) {

@@ -7,7 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.synchronization.ArgumentTypeInfo;
+import net.minecraft.commands.arguments.SerializableArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
@@ -149,8 +149,8 @@ public interface IPPlatform {
 
     <T> void registerDynamicRegistry(ResourceKey<Registry<T>> key, Codec<T> codec);
 
-    <A extends ArgumentType<?>, T extends ArgumentTypeInfo.Template<A>> void registerArgumentType(
-        Identifier id, Class<? extends A> clazz, ArgumentTypeInfo<A, T> info
+    <A extends SerializableArgument<?>> void registerArgumentType(
+        Identifier id, SerializableArgument.Type<A> type
     );
 
     /**
@@ -187,6 +187,6 @@ public interface IPPlatform {
         @Override public void registerCommands(CommandRegistrar registrar) {}
         @Override public void registerClientDebugCommand() {}
         @Override public <T> void registerDynamicRegistry(ResourceKey<Registry<T>> key, Codec<T> codec) {}
-        @Override public <A extends ArgumentType<?>, T extends ArgumentTypeInfo.Template<A>> void registerArgumentType(Identifier id, Class<? extends A> clazz, ArgumentTypeInfo<A, T> info) {}
+        @Override public <A extends SerializableArgument<?>> void registerArgumentType(Identifier id, SerializableArgument.Type<A> type) {}
     }
 }

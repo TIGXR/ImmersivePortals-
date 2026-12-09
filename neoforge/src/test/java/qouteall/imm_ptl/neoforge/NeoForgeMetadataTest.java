@@ -42,7 +42,17 @@ class NeoForgeMetadataTest {
             assertTrue(raw.contains("config = \"imm_ptl_compat.mixins.json\""));
             assertTrue(raw.contains("config = \"q_misc_util.mixins.json\""));
             assertFalse(raw.contains("imm_ptl_fabric.mixins.json"), "Fabric mixin config must not be loaded on NeoForge");
+            assertFalse(raw.contains("cloth_config"), "NeoForge 26.4 must not require Cloth Config (uses IPVanillaConfigScreen)");
             assertTrue(raw.contains("file = \"META-INF/accesstransformer.cfg\""));
+        }
+
+        try (InputStream clientClass = getClass().getClassLoader().getResourceAsStream(
+            "qouteall/imm_ptl/neoforge/ImmersivePortalsNeoForgeClient.class"
+        )) {
+            assertNotNull(clientClass, "ImmersivePortalsNeoForgeClient must be compiled");
+            String raw = new String(clientClass.readAllBytes(), StandardCharsets.ISO_8859_1);
+            assertFalse(raw.contains("me/shedaniel/clothconfig2/"), "ImmersivePortalsNeoForgeClient must not reference Cloth Config on MC 26.4");
+            assertFalse(raw.contains("IPConfigGUI"), "ImmersivePortalsNeoForgeClient must delegate to IPVanillaConfigScreen on MC 26.4");
         }
     }
 
@@ -52,7 +62,7 @@ class NeoForgeMetadataTest {
             assertNotNull(is, "META-INF/accesstransformer.cfg must exist on classpath");
             String raw = new String(is.readAllBytes(), StandardCharsets.UTF_8);
             assertTrue(raw.contains("public net.minecraft.server.MinecraftServer storageSource"));
-            assertTrue(raw.contains("public-f net.minecraft.client.renderer.SkyRenderer renderTarget"));
+            assertTrue(raw.contains("public net.minecraft.client.renderer.pipeline.RenderPipelines GLOBALS_SNIPPET"));
             assertTrue(raw.contains("public net.minecraft.client.multiplayer.ClientChunkCache storage"));
         }
     }

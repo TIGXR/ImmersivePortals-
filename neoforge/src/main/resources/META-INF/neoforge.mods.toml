@@ -34,14 +34,14 @@ file = "META-INF/accesstransformer.cfg"
 [[dependencies.immersive_portals]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.3,)"
+versionRange = "[26.4,)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.immersive_portals]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.3,26.4)"
+versionRange = "[26.4,26.5)"
 ordering = "NONE"
 side = "BOTH"
 
@@ -53,22 +53,15 @@ ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.immersive_portals]]
-modId = "cloth_config"
-type = "required"
-versionRange = "[26.3,)"
-ordering = "NONE"
-side = "BOTH"
-
-[[dependencies.immersive_portals]]
 modId = "iris"
 type = "incompatible"
-versionRange = "(,1.11.5)"
+versionRange = "(,1.12.0)"
 ordering = "NONE"
 side = "CLIENT"
 
 [[dependencies.immersive_portals]]
 modId = "sodium"
 type = "incompatible"
-versionRange = "(,0.9.2)"
+versionRange = "(,0.9.4)"
 ordering = "NONE"
 side = "CLIENT"

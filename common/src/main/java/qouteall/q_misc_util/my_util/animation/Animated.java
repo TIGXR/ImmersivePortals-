@@ -110,8 +110,8 @@ public class Animated<T> {
             return endValue;
         }
         
-        double progress = Mth.clamp(
-            (timeSupplier.getTime() - startTime) / (double) duration, 0, 1
+        double progress = Math.clamp(
+            (timeSupplier.getTime() - startTime) / (double) duration, 0.0, 1.0
         );
         
         if (progress >= 0.999) {

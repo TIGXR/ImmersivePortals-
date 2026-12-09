@@ -67,19 +67,19 @@ class PortalVrCameraTest {
         Map<String, Object> atValues = toAnnotationMap(atList.get(0));
         assertEquals("HEAD", atValues.get("value"));
 
-        // Verify live MC 26.3 Camera exposes the exact methods MixinCamera_Portal shadows/intercepts
+        // Verify live MC 26.4 Camera exposes the exact methods MixinCamera_Portal shadows/intercepts
         ClassNode cameraNode = readClassNode("net/minecraft/client/Camera.class");
         assertTrue(
             cameraNode.methods.stream().anyMatch(
                 m -> m.name.equals("getViewRotationMatrix") && m.desc.equals("(Lorg/joml/Matrix4f;)Lorg/joml/Matrix4f;")
             ),
-            "MC 26.3 Camera.getViewRotationMatrix(Matrix4f) must exist"
+            "MC 26.4 Camera.getViewRotationMatrix(Matrix4f) must exist"
         );
         assertTrue(
             cameraNode.methods.stream().anyMatch(
-                m -> m.name.equals("createProjectionMatrixForCulling") && m.desc.equals("()Lorg/joml/Matrix4f;")
+                m -> m.name.equals("createCullFrustum") && m.desc.equals("()Lnet/minecraft/client/renderer/culling/Frustum;")
             ),
-            "MC 26.3 Camera.createProjectionMatrixForCulling() must exist"
+            "MC 26.4 Camera.createCullFrustum() must exist"
         );
 
         // Verify portal view matrix composition and quaternion extraction across rotated VR head poses,

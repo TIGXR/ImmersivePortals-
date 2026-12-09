@@ -615,8 +615,6 @@ public class ClientWorldLoader {
                 chunkLoadDistance,
                 simulationDistance,// seems that client world does not use this
                 worldExtractor,
-                mc.level.isDebug(),
-                mc.level.getBiomeManager().biomeZoomSeed,
                 mc.level.getSeaLevel()
             );
 

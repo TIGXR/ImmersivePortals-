@@ -5,9 +5,12 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationNetworkin
 import net.fabricmc.fabric.api.client.networking.v1.ClientLoginConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.core.registries.BuiltInClientRegistries;
+import net.minecraft.client.gui.components.debug.DebugGroups;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EntityType;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.IPModMainClient;
@@ -51,15 +54,17 @@ public class IPModEntryClient implements ClientModInitializer {
             VerticalConnectingPortal.ENTITY_TYPE,
             GeneralBreakablePortal.ENTITY_TYPE
         }).forEach(
-            entityType -> EntityRendererRegistry.register(
-                entityType,
+            entityType -> Registry.register(
+                BuiltInClientRegistries.ENTITY_RENDERER,
+                BuiltInRegistries.ENTITY_TYPE.getKey(entityType),
                 (EntityRendererProvider) PortalEntityRenderer::new
             )
         );
         
-        EntityRendererRegistry.register(
-            LoadingIndicatorEntity.entityType,
-            LoadingIndicatorRenderer::new
+        Registry.register(
+            BuiltInClientRegistries.ENTITY_RENDERER,
+            BuiltInRegistries.ENTITY_TYPE.getKey(LoadingIndicatorEntity.entityType),
+            (EntityRendererProvider<LoadingIndicatorEntity>) LoadingIndicatorRenderer::new
         );
         
     }
@@ -78,8 +83,9 @@ public class IPModEntryClient implements ClientModInitializer {
             qouteall.q_misc_util.CustomTextOverlay::render
         );
 
-        // 26.x: the debug screen is made of registered entries (replaces MixinDebugScreenOverlay)
-        net.minecraft.client.gui.components.debug.DebugScreenEntries.register(
+        // 26.4: debug screen entries live in BuiltInClientRegistries.DEBUG_SCREEN_ENTRY
+        Registry.register(
+            BuiltInClientRegistries.DEBUG_SCREEN_ENTRY,
             net.minecraft.resources.Identifier.fromNamespaceAndPath("immersive_portals", "portal_debug"),
             (displayer, level, clientChunk, serverChunk) -> {
                 java.util.List<String> lines =
@@ -88,7 +94,7 @@ public class IPModEntryClient implements ClientModInitializer {
                     lines.forEach(displayer::addPriorityLine);
                 }
                 else {
-                    lines.forEach(displayer::addLine);
+                    displayer.addToGroup(DebugGroups.MISC, lines);
                 }
             }
         );

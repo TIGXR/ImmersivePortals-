@@ -1,23 +1,28 @@
 package qouteall.imm_ptl.neoforge;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.core.registries.ClientRegistries;
+import net.minecraft.client.gui.components.debug.DebugGroups;
+import net.minecraft.client.gui.components.debug.DebugScreenEntry;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 import net.minecraft.client.gui.components.debug.DebugScreenProfile;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.EntityType;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.AppendDebugScreenProfilesEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
-import net.neoforged.neoforge.client.event.RegisterDebugEntriesEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.registries.RegisterEvent;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.IPModMainClient;
 import qouteall.imm_ptl.core.commands.ClientDebugCommand;
@@ -28,8 +33,8 @@ import qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumInterface;
 import qouteall.imm_ptl.core.network.ImmPtlNetworkConfig;
 import qouteall.imm_ptl.core.network.ImmPtlNetworking;
 import qouteall.imm_ptl.core.network.PacketRedirection;
-import qouteall.imm_ptl.core.platform_specific.IPConfigGUI;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
+import qouteall.imm_ptl.core.platform_specific.IPVanillaConfigScreen;
 import qouteall.imm_ptl.core.portal.BreakableMirror;
 import qouteall.imm_ptl.core.portal.EndPortalEntity;
 import qouteall.imm_ptl.core.portal.LoadingIndicatorEntity;
@@ -58,16 +63,21 @@ public final class ImmersivePortalsNeoForgeClient {
     private ImmersivePortalsNeoForgeClient() {
     }
 
+    private static final Identifier PORTAL_DEBUG_ID =
+        Identifier.fromNamespaceAndPath("immersive_portals", "portal_debug");
+    private static final ResourceKey<DebugScreenEntry> PORTAL_DEBUG_KEY =
+        ResourceKey.create(ClientRegistries.DEBUG_SCREEN_ENTRY, PORTAL_DEBUG_ID);
+
     public static void init(IEventBus modEventBus, ModContainer modContainer) {
         modEventBus.addListener(FMLClientSetupEvent.class, ImmersivePortalsNeoForgeClient::onClientSetup);
-        modEventBus.addListener(EntityRenderersEvent.RegisterRenderers.class, ImmersivePortalsNeoForgeClient::onRegisterRenderers);
+        modEventBus.addListener(RegisterEvent.class, ImmersivePortalsNeoForgeClient::onRegisterClientRegistries);
+        modEventBus.addListener(AppendDebugScreenProfilesEvent.class, ImmersivePortalsNeoForgeClient::onAppendDebugProfiles);
         modEventBus.addListener(RegisterGuiLayersEvent.class, ImmersivePortalsNeoForgeClient::onRegisterGuiLayers);
-        modEventBus.addListener(RegisterDebugEntriesEvent.class, ImmersivePortalsNeoForgeClient::onRegisterDebugEntries);
         modEventBus.addListener(RegisterClientPayloadHandlersEvent.class, ImmersivePortalsNeoForgeClient::onRegisterClientPayloads);
 
         modContainer.registerExtensionPoint(
             IConfigScreenFactory.class,
-            (container, parent) -> IPConfigGUI.createClothConfigScreen(parent)
+            (container, parent) -> new IPVanillaConfigScreen(parent)
         );
 
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, event ->
@@ -133,27 +143,44 @@ public final class ImmersivePortalsNeoForgeClient {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        EntityType<?>[] portalTypes = new EntityType<?>[]{
-            Portal.ENTITY_TYPE,
-            NetherPortalEntity.ENTITY_TYPE,
-            EndPortalEntity.ENTITY_TYPE,
-            Mirror.ENTITY_TYPE,
-            BreakableMirror.ENTITY_TYPE,
-            GlobalTrackedPortal.ENTITY_TYPE,
-            WorldWrappingPortal.ENTITY_TYPE,
-            VerticalConnectingPortal.ENTITY_TYPE,
-            GeneralBreakablePortal.ENTITY_TYPE
-        };
-        for (EntityType<?> entityType : portalTypes) {
-            event.registerEntityRenderer(
-                (EntityType) entityType,
-                (EntityRendererProvider) PortalEntityRenderer::new
+    private static void onRegisterClientRegistries(RegisterEvent event) {
+        event.register(ClientRegistries.ENTITY_RENDERER, helper -> {
+            EntityType<?>[] portalTypes = new EntityType<?>[]{
+                Portal.ENTITY_TYPE,
+                NetherPortalEntity.ENTITY_TYPE,
+                EndPortalEntity.ENTITY_TYPE,
+                Mirror.ENTITY_TYPE,
+                BreakableMirror.ENTITY_TYPE,
+                GlobalTrackedPortal.ENTITY_TYPE,
+                WorldWrappingPortal.ENTITY_TYPE,
+                VerticalConnectingPortal.ENTITY_TYPE,
+                GeneralBreakablePortal.ENTITY_TYPE
+            };
+            for (EntityType<?> entityType : portalTypes) {
+                helper.register(
+                    BuiltInRegistries.ENTITY_TYPE.getKey(entityType),
+                    (EntityRendererProvider) PortalEntityRenderer::new
+                );
+            }
+            helper.register(
+                BuiltInRegistries.ENTITY_TYPE.getKey(LoadingIndicatorEntity.entityType),
+                (EntityRendererProvider<LoadingIndicatorEntity>) LoadingIndicatorRenderer::new
             );
-        }
-        event.registerEntityRenderer(
-            LoadingIndicatorEntity.entityType,
-            LoadingIndicatorRenderer::new
+        });
+
+        event.register(ClientRegistries.DEBUG_SCREEN_ENTRY, helper ->
+            helper.register(
+                PORTAL_DEBUG_ID,
+                (displayer, level, clientChunk, serverChunk) -> {
+                    List<String> lines = RenderStates.collectDebugText();
+                    if (IPGlobal.moveDebugTextToTop) {
+                        lines.forEach(displayer::addPriorityLine);
+                    }
+                    else {
+                        displayer.addToGroup(DebugGroups.MISC, lines);
+                    }
+                }
+            )
         );
     }
 
@@ -164,21 +191,8 @@ public final class ImmersivePortalsNeoForgeClient {
         );
     }
 
-    private static void onRegisterDebugEntries(RegisterDebugEntriesEvent event) {
-        Identifier id = Identifier.fromNamespaceAndPath("immersive_portals", "portal_debug");
-        event.register(
-            id,
-            (displayer, level, clientChunk, serverChunk) -> {
-                List<String> lines = RenderStates.collectDebugText();
-                if (IPGlobal.moveDebugTextToTop) {
-                    lines.forEach(displayer::addPriorityLine);
-                }
-                else {
-                    lines.forEach(displayer::addLine);
-                }
-            }
-        );
-        event.includeInProfile(id, DebugScreenProfile.DEFAULT, DebugScreenEntryStatus.IN_OVERLAY);
+    private static void onAppendDebugProfiles(AppendDebugScreenProfilesEvent event) {
+        event.includeInProfile(PORTAL_DEBUG_KEY, DebugScreenProfile.DEFAULT, DebugScreenEntryStatus.IN_OVERLAY);
     }
 
     private static void onRegisterClientPayloads(RegisterClientPayloadHandlersEvent event) {

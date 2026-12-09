@@ -7,21 +7,24 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
-import qouteall.imm_ptl.core.platform_specific.IPPlatform;
-import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.commands.synchronization.SingletonArgumentInfo;
+import net.minecraft.commands.arguments.SerializableArgument;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import qouteall.imm_ptl.core.McHelper;
+import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
-public class AxisArgumentType implements ArgumentType<Direction.Axis> {
+public class AxisArgumentType implements SerializableArgument.ContextFree<Direction.Axis> {
     
-    public static final AxisArgumentType instance = new AxisArgumentType();
+    public static final AxisArgumentType INSTANCE = new AxisArgumentType();
+    public static final SerializableArgument.Type<AxisArgumentType> TYPE =
+        SerializableArgument.singletonType(INSTANCE);
+    public static final ArgumentType<Direction.Axis> instance = INSTANCE.toBrigadier();
     
     public static final DynamicCommandExceptionType exceptionType =
         new DynamicCommandExceptionType(object ->
@@ -30,6 +33,11 @@ public class AxisArgumentType implements ArgumentType<Direction.Axis> {
     
     public static <S> Direction.Axis getAxis(CommandContext<S> context, String argName) {
         return context.getArgument(argName, Direction.Axis.class);
+    }
+    
+    @Override
+    public SerializableArgument.Type<AxisArgumentType> type() {
+        return TYPE;
     }
     
     @Override
@@ -44,8 +52,10 @@ public class AxisArgumentType implements ArgumentType<Direction.Axis> {
     }
     
     @Override
-    public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
-        return SharedSuggestionProvider.suggest(
+    public CompletableFuture<Suggestions> listSuggestions(
+        CommandContext<? extends SuggestionContext> context, SuggestionsBuilder builder
+    ) {
+        return SuggestionContext.suggest(
             Arrays.stream(Direction.Axis.values())
                 .map(Enum::name)
                 .collect(Collectors.toList()),
@@ -62,8 +72,7 @@ public class AxisArgumentType implements ArgumentType<Direction.Axis> {
     public static void init() {
         IPPlatform.get().registerArgumentType(
             McHelper.newResourceLocation("imm_ptl:axis"),
-            AxisArgumentType.class,
-            SingletonArgumentInfo.contextFree(() -> AxisArgumentType.instance)
+            TYPE
         );
     }
 }

@@ -11,18 +11,14 @@ import qouteall.imm_ptl.peripheral.alternate_dimension.AlternateDimensions;
 @Mixin(ClientLevel.ClientLevelData.class)
 public class MixinClientLevelData_CVB {
     @Inject(
-        method = "Lnet/minecraft/client/multiplayer/ClientLevel$ClientLevelData;getHorizonHeight(Lnet/minecraft/world/level/LevelHeightAccessor;)D",
+        method = "Lnet/minecraft/client/multiplayer/ClientLevel$ClientLevelData;voidDarknessOnsetRange()F",
         at = @At("HEAD"),
         cancellable = true
     )
-    private void onGetSkyDarknessHeight(CallbackInfoReturnable<Double> cir) {
+    private void onGetVoidDarknessOnsetRange(CallbackInfoReturnable<Float> cir) {
         ClientLevel world = Minecraft.getInstance().level;
-        assert world != null;
-        boolean isAlternateDimension =
-            AlternateDimensions.isAlternateDimension(world);
-    
-        if (isAlternateDimension) {
-            cir.setReturnValue(-10000.0);
+        if (world != null && AlternateDimensions.isAlternateDimension(world)) {
+            cir.setReturnValue(1.0F);
         }
     }
 }

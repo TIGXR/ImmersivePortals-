@@ -47,6 +47,20 @@ class FabricMetadataTest {
                 .get("modmenu.discord")
                 .getAsString();
             assertEquals(DISCORD_URL, modmenuDiscord);
+
+            JsonObject depends = root.getAsJsonObject("depends");
+            assertEquals("~26.4", depends.get("minecraft").getAsString());
+            assertFalse(depends.has("cloth-config"), "Fabric 26.4 must not depend on Cloth Config (uses IPVanillaConfigScreen)");
+            assertFalse(depends.has("cloth-config2"), "Fabric 26.4 must not depend on cloth-config2");
+        }
+
+        try (InputStream entryClass = getClass().getClassLoader().getResourceAsStream(
+            "qouteall/imm_ptl/core/platform_specific/IPModMenuConfigEntry.class"
+        )) {
+            assertNotNull(entryClass, "IPModMenuConfigEntry must be compiled");
+            String raw = new String(entryClass.readAllBytes(), StandardCharsets.ISO_8859_1);
+            assertFalse(raw.contains("me/shedaniel/clothconfig2/"), "IPModMenuConfigEntry must not reference Cloth Config on MC 26.4");
+            assertFalse(raw.contains("IPConfigGUI"), "IPModMenuConfigEntry must delegate to IPVanillaConfigScreen on MC 26.4");
         }
     }
 }

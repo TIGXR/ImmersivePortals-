@@ -26,7 +26,6 @@
     "common.chunk_sync.MixinServerGamePacketListenerImpl_ChunkSync",
     "common.collision.IEEntity_Collision",
     "common.collision.MixinAbstractArrow",
-    "common.collision.MixinAbstractMinecartEntity",
     "common.collision.MixinEntity",
     "common.collision.MixinPlayer_Collision",
     "common.collision.MixinThrowableProjectile",

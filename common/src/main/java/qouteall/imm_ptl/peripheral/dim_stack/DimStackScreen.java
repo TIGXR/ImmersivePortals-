@@ -259,11 +259,11 @@ public class DimStackScreen extends Screen {
         else {
             toggleButton.setMessage(Component.translatable("imm_ptl.altius_toggle_false"));
         }
-        addDimensionButton.visible = isEnabled;
-        removeDimensionButton.visible = isEnabled;
-        editButton.visible = isEnabled;
-        loopButton.visible = isEnabled;
-        gravityModeButton.visible = isEnabled;
+        addDimensionButton.setVisible(isEnabled);
+        removeDimensionButton.setVisible(isEnabled);
+        editButton.setVisible(isEnabled);
+        loopButton.setVisible(isEnabled);
+        gravityModeButton.setVisible(isEnabled);
     }
     
     private void onAddEntry() {

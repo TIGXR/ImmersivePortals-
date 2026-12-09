@@ -60,7 +60,7 @@ public class CustomTextOverlay {
      * {@link Gui#render(GuiGraphics, float)}
      * {@link net.minecraft.client.gui.screens.AlertScreen}
      */
-    public static void render(net.minecraft.client.gui.GuiGraphicsExtractor guiGraphics, DeltaTracker deltaTracker) {
+    public static void render(net.minecraft.client.gui.GuiGraphicsExtractor guiGraphics) {
         if (ENTRIES.isEmpty()) {
             return;
         }

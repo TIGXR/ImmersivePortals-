@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.render.portalview;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -16,7 +17,6 @@ import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
@@ -28,6 +28,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.client.renderer.fog.FogRenderer;
@@ -198,7 +199,7 @@ public class PortalViewRenderer {
     }
 
     public static final RenderPipeline PORTAL_VIEW_PIPELINE = RenderPipeline.builder(
-            net.minecraft.client.renderer.RenderPipelines.GLOBALS_SNIPPET
+            net.minecraft.client.renderer.pipeline.RenderPipelines.GLOBALS_SNIPPET
         )
         .withBindGroupLayout(BindGroupLayouts.PROJECTION)
         .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
@@ -206,7 +207,7 @@ public class PortalViewRenderer {
         .withLocation(Identifier.fromNamespaceAndPath("immersive_portals", "pipeline/portal_view"))
         .withVertexShader(Identifier.fromNamespaceAndPath("immersive_portals", "core/portal_view"))
         .withFragmentShader(Identifier.fromNamespaceAndPath("immersive_portals", "core/portal_view"))
-        .withColorTargetState(new ColorTargetState(Optional.empty(), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_COLOR))
+        .withColorTargetState(new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_COLOR))
         .withCull(false)
         .withVertexBinding(0, DefaultVertexFormat.POSITION)
         .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
@@ -254,7 +255,7 @@ public class PortalViewRenderer {
     private static GpuSampler placeholderSampler;
 
     public static final RenderPipeline PORTAL_PLACEHOLDER_PIPELINE = RenderPipeline.builder(
-            net.minecraft.client.renderer.RenderPipelines.GLOBALS_SNIPPET
+            net.minecraft.client.renderer.pipeline.RenderPipelines.GLOBALS_SNIPPET
         )
         .withBindGroupLayout(BindGroupLayouts.PROJECTION)
         .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
@@ -300,7 +301,7 @@ public class PortalViewRenderer {
 
     // end portals: the vanilla end portal star effect (copy of rendertype_end_portal with an opacity) as the placeholder
     public static final RenderPipeline PORTAL_END_PLACEHOLDER_PIPELINE = RenderPipeline.builder(
-            net.minecraft.client.renderer.RenderPipelines.GLOBALS_SNIPPET
+            net.minecraft.client.renderer.pipeline.RenderPipelines.GLOBALS_SNIPPET
         )
         .withBindGroupLayout(BindGroupLayouts.PROJECTION)
         .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
@@ -448,10 +449,10 @@ public class PortalViewRenderer {
         PortalView view, RenderTarget mainTarget, Matrix4f viewRotation, Vec3 cameraPos, float alpha
     ) {
         Portal portal = view.portal;
-        net.minecraft.client.renderer.texture.AbstractTexture sky = client().getTextureManager().getTexture(
+        net.minecraft.client.renderer.texture.TextureHandle sky = client().getTextureManager().getTexture(
             net.minecraft.client.renderer.blockentity.AbstractEndPortalRenderer.END_SKY_LOCATION
         );
-        net.minecraft.client.renderer.texture.AbstractTexture stars = client().getTextureManager().getTexture(
+        net.minecraft.client.renderer.texture.TextureHandle stars = client().getTextureManager().getTexture(
             net.minecraft.client.renderer.blockentity.AbstractEndPortalRenderer.END_PORTAL_LOCATION
         );
 
@@ -482,14 +483,15 @@ public class PortalViewRenderer {
                     viewRotation, new Vector4f(1, 1, 1, alpha), new Vector3f(), new Matrix4f()
                 );
                 try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                    () -> "Portal end placeholder", mainTarget.getColorTextureView(), Optional.empty(),
+                    () -> "Portal end placeholder", RenderPassLayouts.COLOR_DEPTH,
+                    mainTarget.getColorTextureView(), Optional.empty(),
                     mainTarget.getDepthTextureView(), OptionalDouble.empty()
                 )) {
-                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_END_PLACEHOLDER_PIPELINE));
+                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_END_PLACEHOLDER_PIPELINE, renderPass.activeSubpass()));
                     RenderSystem.bindDefaultUniforms(renderPass);
                     renderPass.setUniform("DynamicTransforms", dynamicTransform);
-                    renderPass.setUniform("Sampler0", sky.getTextureView(), sky.getSampler());
-                    renderPass.setUniform("Sampler1", stars.getTextureView(), stars.getSampler());
+                    renderPass.setUniform("Sampler0", sky.textureView(), sky.sampler());
+                    renderPass.setUniform("Sampler1", stars.textureView(), stars.sampler());
                     renderPass.setVertexBuffer(0, vertexBuffer.slice());
                     renderPass.setIndexBuffer(indexBuffer, indices.type());
                     renderPass.drawIndexed(vertexCount, 1, 0, 0, 0);
@@ -506,7 +508,7 @@ public class PortalViewRenderer {
     private static final int OVERLAY_FRAMES = 32;
 
     public static final RenderPipeline PORTAL_OVERLAY_PIPELINE = RenderPipeline.builder(
-            net.minecraft.client.renderer.RenderPipelines.GLOBALS_SNIPPET
+            net.minecraft.client.renderer.pipeline.RenderPipelines.GLOBALS_SNIPPET
         )
         .withBindGroupLayout(BindGroupLayouts.PROJECTION)
         .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
@@ -550,7 +552,7 @@ public class PortalViewRenderer {
         float v0 = frame / (float) OVERLAY_FRAMES;
         float v1 = (frame + 1) / (float) OVERLAY_FRAMES;
 
-        net.minecraft.client.renderer.texture.AbstractTexture texture = client().getTextureManager().getTexture(OVERLAY_TEXTURE);
+        net.minecraft.client.renderer.texture.TextureHandle texture = client().getTextureManager().getTexture(OVERLAY_TEXTURE);
         if (placeholderSampler == null) {
             placeholderSampler = RenderSystem.getDevice().createSampler(
                 AddressMode.REPEAT, AddressMode.REPEAT,
@@ -595,13 +597,14 @@ public class PortalViewRenderer {
                     viewRotation, new Vector4f(1, 1, 1, (float) overlay.opacity()), new Vector3f(), new Matrix4f()
                 );
                 try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                    () -> "Portal overlay", mainTarget.getColorTextureView(), Optional.empty(),
+                    () -> "Portal overlay", RenderPassLayouts.COLOR_DEPTH,
+                    mainTarget.getColorTextureView(), Optional.empty(),
                     mainTarget.getDepthTextureView(), OptionalDouble.empty()
                 )) {
-                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_OVERLAY_PIPELINE));
+                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_OVERLAY_PIPELINE, renderPass.activeSubpass()));
                     RenderSystem.bindDefaultUniforms(renderPass);
                     renderPass.setUniform("DynamicTransforms", dynamicTransform);
-                    renderPass.setUniform("Sampler0", texture.getTextureView(), placeholderSampler);
+                    renderPass.setUniform("Sampler0", texture.textureView(), placeholderSampler);
                     renderPass.setVertexBuffer(0, vertexBuffer.slice());
                     renderPass.setIndexBuffer(indexBuffer, indices.type());
                     renderPass.drawIndexed(vertexCount, 1, 0, 0, 0);
@@ -1223,12 +1226,14 @@ public class PortalViewRenderer {
             if (viewsRenderedThisFrame > 0 && mc.level != null) {
                 try {
                     float worldPartialTicks = deltaTracker.getGameTimeDeltaPartialTick(false);
+                    boolean shouldCreateBossFog = mc.gui.hud.getBossOverlay().shouldCreateWorldFog();
                     ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getFogRenderer().setupFog(
                         camera,
                         mc.options.getEffectiveRenderDistance(),
                         deltaTracker,
                         gameRenderer.bossOverlayWorldDarkening(worldPartialTicks),
-                        mc.level
+                        mc.level,
+                        shouldCreateBossFog
                     );
                 }
                 catch (Throwable e) {
@@ -1659,10 +1664,10 @@ public class PortalViewRenderer {
         boolean smartCull = PortalFrustumGuard.shouldEnablePortalSmartCull(
             viewDepth, PortalRendering.shouldEnableSodiumCaveCulling(), cameraInSolidBlock
         );
-        net.minecraft.world.level.material.FogType fluidInCamera = camera.getFluidInCamera();
+        net.minecraft.world.level.material.FogType fluidInCamera = camera.getFogType();
         FogRenderer fogRenderer = ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getFogRenderer();
         net.minecraft.client.renderer.fog.FogData fogData = fogRenderer.setupFog(
-            camera, client().options.getEffectiveRenderDistance(), deltaTracker, 0.0f, destWorld
+            camera, client().options.getEffectiveRenderDistance(), deltaTracker, 0.0f, destWorld, false
         );
 
         CameraRenderState cameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
@@ -1718,12 +1723,24 @@ public class PortalViewRenderer {
         cameraState.viewRotationMatrix.set(viewMatrix);
         cameraState.projectionMatrix.set(projectionMatrix);
 
-        // vanilla decides the dark lower sky disc by the PLAYER's eye height in the destination level
-        // (SkyRenderer.shouldRenderDarkDisc); use the virtual camera instead
+        // vanilla decides the sky occluder elevation by the PLAYER's eye height in the destination level
+        // (SkyRenderer.isBelowMinY); use the virtual camera instead
         net.minecraft.client.renderer.state.level.SkyRenderState skyState =
             gameRenderer.gameRenderState().levelRenderState.skyRenderState;
-        skyState.shouldRenderDarkDisc =
-            cameraPos.y - destWorld.getLevelData().getHorizonHeight(destWorld) < 0.0;
+        if (skyState.hasSkyOccluder) {
+            if (cameraPos.y < destWorld.getMinY()) {
+                skyState.occluderStartAngle = 15.0F;
+                skyState.occluderEndAngle = 10.0F;
+            }
+            else if (fluidInCamera == net.minecraft.world.level.material.FogType.WATER) {
+                skyState.occluderStartAngle = 40.0F;
+                skyState.occluderEndAngle = 20.0F;
+            }
+            else {
+                skyState.occluderStartAngle = -1.0F;
+                skyState.occluderEndAngle = -8.0F;
+            }
+        }
 
         // render
         activeTarget = target;
@@ -1790,7 +1807,7 @@ public class PortalViewRenderer {
             destRenderer.render(
                 ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getResourcePool(),
                 false, viewCameraState,
-                terrainFog, viewCameraState.fogData.color, true, false
+                terrainFog, false
             );
             renderedSuccessfully = true;
             if (irisView) {
@@ -1942,7 +1959,7 @@ public class PortalViewRenderer {
         PortalView view, RenderTarget mainTarget, Matrix4f viewRotation, Vec3 cameraPos, float alpha
     ) {
         Portal portal = view.portal;
-        net.minecraft.client.renderer.texture.AbstractTexture texture = client().getTextureManager().getTexture(PLACEHOLDER_TEXTURE);
+        net.minecraft.client.renderer.texture.TextureHandle texture = client().getTextureManager().getTexture(PLACEHOLDER_TEXTURE);
         if (placeholderSampler == null) {
             placeholderSampler = RenderSystem.getDevice().createSampler(
                 AddressMode.REPEAT, AddressMode.REPEAT,
@@ -1994,13 +2011,14 @@ public class PortalViewRenderer {
                 );
 
                 try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                    () -> "Portal placeholder", mainTarget.getColorTextureView(), Optional.empty(),
+                    () -> "Portal placeholder", RenderPassLayouts.COLOR_DEPTH,
+                    mainTarget.getColorTextureView(), Optional.empty(),
                     mainTarget.getDepthTextureView(), OptionalDouble.empty()
                 )) {
-                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_PLACEHOLDER_PIPELINE));
+                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_PLACEHOLDER_PIPELINE, renderPass.activeSubpass()));
                     RenderSystem.bindDefaultUniforms(renderPass);
                     renderPass.setUniform("DynamicTransforms", dynamicTransform);
-                    renderPass.setUniform("Sampler0", texture.getTextureView(), placeholderSampler);
+                    renderPass.setUniform("Sampler0", texture.textureView(), placeholderSampler);
                     renderPass.setVertexBuffer(0, vertexBuffer.slice());
                     renderPass.setIndexBuffer(indexBuffer, indices.type());
                     renderPass.drawIndexed(vertexCount, 1, 0, 0, 0);
@@ -2127,10 +2145,11 @@ public class PortalViewRenderer {
                 );
 
                 try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                    () -> "Portal view", mainTarget.getColorTextureView(), Optional.empty(),
+                    () -> "Portal view", RenderPassLayouts.COLOR_DEPTH,
+                    mainTarget.getColorTextureView(), Optional.empty(),
                     mainTarget.getDepthTextureView(), OptionalDouble.empty()
                 )) {
-                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_VIEW_PIPELINE));
+                    renderPass.setPipeline(RenderSystem.getCompiledPipeline(PORTAL_VIEW_PIPELINE, renderPass.activeSubpass()));
                     RenderSystem.bindDefaultUniforms(renderPass);
                     renderPass.setUniform("DynamicTransforms", dynamicTransform);
                     renderPass.setUniform("Sampler0", view.target.getColorTextureView(), viewSampler);

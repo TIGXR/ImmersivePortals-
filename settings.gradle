@@ -26,8 +26,11 @@ rootProject.name = 'immersive-portals'
 include 'dimlib-common'
 include 'dimlib-fabric'
 include 'dimlib-neoforge'
-include 'dimlib-forge'
 include 'common'
 include 'fabric'
 include 'neoforge'
-include 'forge'
+
+if (providers.gradleProperty('enable_forge').orElse('false').get() == 'true') {
+    include 'dimlib-forge'
+    include 'forge'
+}

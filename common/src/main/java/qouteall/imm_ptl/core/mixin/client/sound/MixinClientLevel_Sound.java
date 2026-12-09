@@ -9,7 +9,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSet;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -80,14 +80,15 @@ public class MixinClientLevel_Sound {
         Vec3 soundPos = Vec3.atCenterOf(pos);
         
         if (!portal_isPosNearPlayer(soundPos)) {
-            SoundType soundType = state.getSoundType();
-            if (portal_tryHandleCrossPortalSound(
+            BlockSoundSet blockSoundSet = state.getSounds(this_);
+            Holder<SoundEvent> hitSoundHolder = blockSoundSet.hitSound().orElse(null);
+            if (hitSoundHolder != null && portal_tryHandleCrossPortalSound(
                 this_,
-                soundType.getHitSound(),
+                hitSoundHolder.value(),
                 SoundSource.BLOCKS,
                 soundPos,
-                (soundType.getVolume() + 1.0F) / 8.0F,
-                soundType.getPitch() * 0.5F,
+                (blockSoundSet.volume() + 1.0F) / 8.0F,
+                blockSoundSet.pitch() * 0.5F,
                 false,
                 this_.getRandom().nextLong()
             )) {

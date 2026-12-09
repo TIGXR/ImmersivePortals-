@@ -7,11 +7,11 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
-import qouteall.imm_ptl.core.platform_specific.IPPlatform;
-import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.commands.synchronization.SingletonArgumentInfo;
+import net.minecraft.commands.arguments.SerializableArgument;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.network.chat.Component;
 import qouteall.imm_ptl.core.McHelper;
+import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 import qouteall.imm_ptl.core.portal.animation.TimingFunction;
 
 import java.util.Arrays;
@@ -19,9 +19,12 @@ import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
-public class TimingFunctionArgumentType implements ArgumentType<TimingFunction> {
+public class TimingFunctionArgumentType implements SerializableArgument.ContextFree<TimingFunction> {
     
-    public static final TimingFunctionArgumentType instance = new TimingFunctionArgumentType();
+    public static final TimingFunctionArgumentType INSTANCE = new TimingFunctionArgumentType();
+    public static final SerializableArgument.Type<TimingFunctionArgumentType> TYPE =
+        SerializableArgument.singletonType(INSTANCE);
+    public static final ArgumentType<TimingFunction> instance = INSTANCE.toBrigadier();
     
     public static final DynamicCommandExceptionType exceptionType =
         new DynamicCommandExceptionType(object ->
@@ -33,6 +36,11 @@ public class TimingFunctionArgumentType implements ArgumentType<TimingFunction> 
     }
     
     @Override
+    public SerializableArgument.Type<TimingFunctionArgumentType> type() {
+        return TYPE;
+    }
+    
+    @Override
     public TimingFunction parse(StringReader reader) throws CommandSyntaxException {
         String s = reader.readUnquotedString();
         
@@ -41,8 +49,10 @@ public class TimingFunctionArgumentType implements ArgumentType<TimingFunction> 
     }
     
     @Override
-    public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
-        return SharedSuggestionProvider.suggest(
+    public CompletableFuture<Suggestions> listSuggestions(
+        CommandContext<? extends SuggestionContext> context, SuggestionsBuilder builder
+    ) {
+        return SuggestionContext.suggest(
             Arrays.stream(TimingFunction.values())
                 .map(Enum::name)
                 .collect(Collectors.toList()),
@@ -59,8 +69,7 @@ public class TimingFunctionArgumentType implements ArgumentType<TimingFunction> 
     public static void init() {
         IPPlatform.get().registerArgumentType(
             McHelper.newResourceLocation("imm_ptl:timing_function_argument_type"),
-            TimingFunctionArgumentType.class,
-            SingletonArgumentInfo.contextFree(() -> instance)
+            TYPE
         );
         
     }

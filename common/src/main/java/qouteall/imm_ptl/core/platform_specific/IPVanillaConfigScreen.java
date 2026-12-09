@@ -301,7 +301,7 @@ public class IPVanillaConfigScreen extends Screen {
             this.min = min;
             this.max = max;
             this.onChange = onChange;
-            this.currentValue = Mth.clamp(initial, min, max);
+            this.currentValue = Math.clamp(initial, min, max);
             updateMessage();
         }
 
@@ -309,7 +309,7 @@ public class IPVanillaConfigScreen extends Screen {
             if (max <= min) {
                 return 0.0;
             }
-            return (double) (Mth.clamp(value, min, max) - min) / (double) (max - min);
+            return (double) (Math.clamp(value, min, max) - min) / (double) (max - min);
         }
 
         @Override
@@ -319,7 +319,7 @@ public class IPVanillaConfigScreen extends Screen {
 
         @Override
         protected void applyValue() {
-            this.currentValue = Mth.clamp((int) Math.round(this.min + this.value * (this.max - this.min)), this.min, this.max);
+            this.currentValue = Math.clamp((int) Math.round(this.min + this.value * (this.max - this.min)), this.min, this.max);
             this.onChange.accept(this.currentValue);
         }
     }
@@ -361,11 +361,11 @@ public class IPVanillaConfigScreen extends Screen {
         }
 
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float partialTick) {
+        public void extractContent(GuiGraphicsExtractor graphics, boolean hovered) {
             this.widget.setX(this.getContentX());
             this.widget.setY(this.getContentY() + 2);
             this.widget.setWidth(this.getContentWidth());
-            this.widget.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            this.widget.extractRenderState(graphics);
         }
 
         @Override

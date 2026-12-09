@@ -6,7 +6,7 @@ import com.mojang.renderpearl.backend.opengl.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
@@ -202,7 +202,7 @@ public class MyRenderHelper {
     
     public static void restoreViewPort() {
         Minecraft client = Minecraft.getInstance();
-        GlStateManager._viewport(
+        org.lwjgl.opengl.GL11.glViewport(
             0,
             0,
             client.getWindow().getWidth(),

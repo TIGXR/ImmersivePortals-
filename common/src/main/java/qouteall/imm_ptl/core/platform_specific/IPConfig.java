@@ -215,11 +215,11 @@ public class IPConfig {
         if (disabledWarnings == null) {
             disabledWarnings = new HashSet<>();
         }
-        maxPortalLayer = Mth.clamp(maxPortalLayer, 0, 10);
-        indirectLoadingRadiusCap = Mth.clamp(indirectLoadingRadiusCap, 1, 32);
-        regularPortalLengthLimit = Mth.clamp(regularPortalLengthLimit, 3, 64);
-        scaleLimit = Mth.clamp(scaleLimit, 4, 128);
-        shaderPortalResolutionScale = Mth.clamp(shaderPortalResolutionScale, 25, 100);
+        maxPortalLayer = Math.clamp(maxPortalLayer, 0, 10);
+        indirectLoadingRadiusCap = Math.clamp(indirectLoadingRadiusCap, 1, 32);
+        regularPortalLengthLimit = Math.clamp(regularPortalLengthLimit, 3, 64);
+        scaleLimit = Math.clamp(scaleLimit, 4, 128);
+        shaderPortalResolutionScale = Math.clamp(shaderPortalResolutionScale, 25, 100);
         if (netherPortalMode == null) {
             netherPortalMode = IPGlobal.NetherPortalMode.adaptive;
         }

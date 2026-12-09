@@ -107,8 +107,7 @@ public class ErrorTerrainGenerator extends DelegatedChunkGenerator {
         Blender blender,
         RandomState randomState,
         StructureManager structureManager,
-        BiomeManager biomeManager,
-        WorldGenRegion worldGenRegion,
+        @org.jetbrains.annotations.Nullable WorldGenRegion worldGenRegion,
         Set<Holder<Biome>> possibleBiomes
     ) {
         LevelChunkSection[] sectionArray = chunkAccess.getSections();
