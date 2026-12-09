@@ -2,17 +2,29 @@ package qouteall.imm_ptl.fabric;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.minecraft.client.gui.screens.Screen;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
+import qouteall.imm_ptl.core.commands.ClientDebugCommand;
+import qouteall.imm_ptl.core.platform_specific.IPConfigGUI;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FabricMetadataTest {
     private static final String WIKI_URL = "https://labs.tigxr.com/wiki/immersive-portals/";
@@ -25,7 +37,7 @@ class FabricMetadataTest {
     }
 
     @Test
-    void fabricModJsonHasAlignedLinksAndModestAttribution() throws IOException {
+    void fabricModJsonHasAlignedLinksAndModestAttribution() throws Exception {
         try (InputStream is = getClass().getClassLoader().getResourceAsStream("fabric.mod.json")) {
             assertNotNull(is, "fabric.mod.json must exist on classpath");
             String raw = new String(is.readAllBytes(), StandardCharsets.UTF_8);
@@ -50,17 +62,62 @@ class FabricMetadataTest {
 
             JsonObject depends = root.getAsJsonObject("depends");
             assertEquals("~26.4", depends.get("minecraft").getAsString());
-            assertFalse(depends.has("cloth-config"), "Fabric 26.4 must not depend on Cloth Config (uses IPVanillaConfigScreen)");
-            assertFalse(depends.has("cloth-config2"), "Fabric 26.4 must not depend on cloth-config2");
+            assertFalse(depends.has("cloth-config"), "Fabric 26.4 must not require external Cloth Config (bundled via JiJ with IPVanillaConfigScreen fallback)");
+            assertFalse(depends.has("cloth-config2"), "Fabric 26.4 must not require external cloth-config2");
         }
 
-        try (InputStream entryClass = getClass().getClassLoader().getResourceAsStream(
-            "qouteall/imm_ptl/core/platform_specific/IPModMenuConfigEntry.class"
-        )) {
-            assertNotNull(entryClass, "IPModMenuConfigEntry must be compiled");
-            String raw = new String(entryClass.readAllBytes(), StandardCharsets.ISO_8859_1);
-            assertFalse(raw.contains("me/shedaniel/clothconfig2/"), "IPModMenuConfigEntry must not reference Cloth Config on MC 26.4");
-            assertFalse(raw.contains("IPConfigGUI"), "IPModMenuConfigEntry must delegate to IPVanillaConfigScreen on MC 26.4");
+        ClassNode entryNode = readClassNode("qouteall/imm_ptl/core/platform_specific/IPModMenuConfigEntry.class");
+        boolean callsDispatcher = false;
+        for (MethodNode m : entryNode.methods) {
+            for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof MethodInsnNode mi) {
+                    assertFalse(
+                        mi.owner.startsWith("me/shedaniel/"),
+                        "IPModMenuConfigEntry must not directly call Cloth Config: " + mi.owner + "." + mi.name
+                    );
+                    assertFalse(
+                        mi.owner.endsWith("/IPConfigGUI"),
+                        "IPModMenuConfigEntry must dispatch via ClientDebugCommand.createBestConfigScreen rather than referencing IPConfigGUI directly"
+                    );
+                    if ("qouteall/imm_ptl/core/commands/ClientDebugCommand".equals(mi.owner)
+                        && "createBestConfigScreen".equals(mi.name)) {
+                        callsDispatcher = true;
+                    }
+                }
+                else if (insn instanceof TypeInsnNode ti) {
+                    assertFalse(ti.desc.startsWith("me/shedaniel/"), "IPModMenuConfigEntry must not directly reference Cloth Config type " + ti.desc);
+                }
+            }
+            for (var bsm : m.instructions) {
+                if (bsm instanceof org.objectweb.asm.tree.InvokeDynamicInsnNode indy) {
+                    for (Object arg : indy.bsmArgs) {
+                        if (arg instanceof org.objectweb.asm.Handle h
+                            && "qouteall/imm_ptl/core/commands/ClientDebugCommand".equals(h.getOwner())
+                            && "createBestConfigScreen".equals(h.getName())) {
+                            callsDispatcher = true;
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(callsDispatcher, "IPModMenuConfigEntry must delegate to ClientDebugCommand.createBestConfigScreen");
+
+        // Verify shared dispatcher and Cloth Config GUI target exist with expected public static signatures
+        Method dispatchMethod = ClientDebugCommand.class.getMethod("createBestConfigScreen", Screen.class);
+        assertTrue(Modifier.isStatic(dispatchMethod.getModifiers()));
+        assertEquals(Screen.class, dispatchMethod.getReturnType());
+
+        Method clothGuiMethod = IPConfigGUI.class.getMethod("createClothConfigScreen", Screen.class);
+        assertTrue(Modifier.isStatic(clothGuiMethod.getModifiers()));
+        assertEquals(Screen.class, clothGuiMethod.getReturnType());
+    }
+
+    private static ClassNode readClassNode(String resourcePath) throws IOException {
+        try (InputStream is = FabricMetadataTest.class.getClassLoader().getResourceAsStream(resourcePath)) {
+            assertNotNull(is, resourcePath + " must be compiled");
+            ClassNode node = new ClassNode();
+            new ClassReader(is).accept(node, 0);
+            return node;
         }
     }
 }

@@ -32,7 +32,8 @@ dependencies {
     api project(':dimlib-neoforge')
     jarJar project(':dimlib-neoforge')
 
-    compileOnly("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
+    api("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
+    jarJar("me.shedaniel.cloth:cloth-config-neoforge:${project.cloth_config_version}")
 
     compileOnly("${project.sodium_fabric_path}") {
         exclude(group: 'net.fabricmc.fabric-api')

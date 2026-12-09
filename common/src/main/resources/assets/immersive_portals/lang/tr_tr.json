@@ -205,6 +205,8 @@
   "text.autoconfig.immersive_portals.option.regularPortalLengthLimit": "Normal Portal Uzunluk Sınırı",
   "text.autoconfig.immersive_portals.option.portalsChangeGravityByDefault": "Portallar Yerçekimini Varsayılan Olarak Değiştirir",
   "text.autoconfig.immersive_portals.option.clientTolerantVersionMismatchWithServer": "Sunucu ile Toleranslı Sürüm Uyuşmazlığı",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals": "İç İçe Gölgelendirici Portalları",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals.@Tooltip": "İç içe portalların içinde canlı Iris gölgelendirici görünümleri işler (deneysel; yüksek GPU ve VRAM kapasitesi gerektirir).",
   "imm_ptl.conflicting_dim_stack": "Portal çakışmaları nedeniyle boyut yığını ayarlanamıyor",
   "imm_ptl.conflicting_dim_stack_detail": "Kırmızı oklar çakışan portalları gösterir. Bir boyutun tabanında veya tavanında iki portal olamaz.\nBunu düzeltmek için girişleri kaldırabilir veya belirli bir bağlantıyı devre dışı bırakabilirsiniz.",
   "imm_ptl.a_dimension_of": "%1$s'lik bir boyut",

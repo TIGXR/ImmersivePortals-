@@ -34,7 +34,6 @@ import qouteall.imm_ptl.core.network.ImmPtlNetworkConfig;
 import qouteall.imm_ptl.core.network.ImmPtlNetworking;
 import qouteall.imm_ptl.core.network.PacketRedirection;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
-import qouteall.imm_ptl.core.platform_specific.IPVanillaConfigScreen;
 import qouteall.imm_ptl.core.portal.BreakableMirror;
 import qouteall.imm_ptl.core.portal.EndPortalEntity;
 import qouteall.imm_ptl.core.portal.LoadingIndicatorEntity;
@@ -77,7 +76,7 @@ public final class ImmersivePortalsNeoForgeClient {
 
         modContainer.registerExtensionPoint(
             IConfigScreenFactory.class,
-            (container, parent) -> new IPVanillaConfigScreen(parent)
+            (container, parent) -> ClientDebugCommand.createBestConfigScreen(parent)
         );
 
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, event ->

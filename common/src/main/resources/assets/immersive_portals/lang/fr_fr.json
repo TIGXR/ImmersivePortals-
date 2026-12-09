@@ -205,6 +205,8 @@
   "text.autoconfig.immersive_portals.option.regularPortalLengthLimit": "Regular Portal Length Limit",
   "text.autoconfig.immersive_portals.option.portalsChangeGravityByDefault": "Portals Change Gravity by Default",
   "text.autoconfig.immersive_portals.option.clientTolerantVersionMismatchWithServer": "Tolerant Version Mismatch with Server",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals": "Portails imbriqués avec shaders",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals.@Tooltip": "Affiche des vues de shaders Iris en direct à l'intérieur des portails imbriqués (expérimental ; nécessite une grande marge GPU et VRAM).",
   "imm_ptl.conflicting_dim_stack": "Cannot set dimension stack because of portal conflicts",
   "imm_ptl.conflicting_dim_stack_detail": "The red arrows indicate conflicting portals. There cannot be two portals in the floor or ceiling of a dimension.\nTo fix that, you can remove entries or disable a specific connection.",
   "imm_ptl.a_dimension_of": "A dimension of %1$s",

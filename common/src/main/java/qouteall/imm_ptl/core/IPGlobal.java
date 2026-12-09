@@ -35,7 +35,7 @@ public class IPGlobal {
     
     public static final Gson gson = MiscHelper.gson;
     
-    public static int maxPortalLayer = 5;
+    public static int maxPortalLayer = 2;
     
     public static int indirectLoadingRadiusCap = 8;
     
@@ -93,6 +93,8 @@ public class IPGlobal {
     public static boolean saveMemoryInBufferPack = true;
 
     public static int shaderPortalResolutionScale = 100;
+
+    public static boolean enableNestedShaderPortals = false;
     
     public static boolean enableDatapackPortalGen = true;
     

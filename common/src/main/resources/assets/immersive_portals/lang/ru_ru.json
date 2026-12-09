@@ -205,6 +205,8 @@
   "text.autoconfig.immersive_portals.option.regularPortalLengthLimit": "Максимальная длина обычного портала",
   "text.autoconfig.immersive_portals.option.portalsChangeGravityByDefault": "Порталы изменяют гравитацию по умолчанию",
   "text.autoconfig.immersive_portals.option.clientTolerantVersionMismatchWithServer": "Допускать несоответствие версий с сервером",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals": "Вложенные порталы с шейдерами",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals.@Tooltip": "Отрисовывать живые виды шейдеров Iris внутри вложенных порталов (экспериментально; требует большого запаса GPU и видеопамяти).",
   "imm_ptl.conflicting_dim_stack": "Не удаётся создать наслоение измерений из-за конфликтов порталов",
   "imm_ptl.conflicting_dim_stack_detail": "Красные стрелки обозначают конфликтующие порталы. Вверху или внизу одного измерения не может быть несколько порталов.\nЧтобы исправить это, вы можете удалить записи или отключить определенное соединение.",
   "imm_ptl.a_dimension_of": "Измерение %1$s",

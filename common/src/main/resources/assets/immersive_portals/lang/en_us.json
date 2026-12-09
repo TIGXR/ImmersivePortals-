@@ -185,6 +185,8 @@
   "text.autoconfig.immersive_portals.option.compatibilityRenderMode.@Tooltip": "This option should not be touched in normal cases.",
   "text.autoconfig.immersive_portals.option.shaderPortalResolutionScale": "Shader Portal Resolution (%)",
   "text.autoconfig.immersive_portals.option.shaderPortalResolutionScale.@Tooltip": "Render resolution percentage for portal interiors when Iris shaders are active (100 = full native sharpness; lower values reduce GPU load).",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals": "Nested Shader Portals",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals.@Tooltip": "Render live Iris shader views inside nested portals (experimental; requires high GPU and VRAM headroom).",
   "text.autoconfig.immersive_portals.option.enableMirrorCreation": "Enable Mirror Creation",
   "text.autoconfig.immersive_portals.option.enableCrossPortalSound": "Enable Cross Portal Sound",
   "text.autoconfig.immersive_portals.option.pureMirror": "Pure Mirror",

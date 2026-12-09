@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -267,6 +268,108 @@ class PortalViewIrisLifecycleTest {
         assertFalse(PortalViewIrisPolicy.shouldDrawPostRenderIrisNestedViews(true, false, true));
         assertFalse(PortalViewIrisPolicy.shouldDrawPostRenderIrisNestedViews(true, true, false));
         assertFalse(PortalViewIrisPolicy.shouldDrawPostRenderIrisNestedViews(false, true, true));
+
+        // Default enableNestedShaderPortals == false keeps depth capped at 1 and live shader views at 2
+        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 10, false));
+        assertEquals(2, PortalViewIrisPolicy.getEffectiveMaxTotalLiveShaderViews(false, false));
+        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, false, 1, 3, 1, 4));
+    }
+
+    @Test
+    void optInNestedShaderPortalsBoundDepthAndBudgetWithoutStarvingTopLevelPortals() {
+        assertEquals(3, PortalViewIrisPolicy.MAX_NESTED_SHADER_DEPTH);
+        assertEquals(4, PortalViewIrisPolicy.MAX_LIVE_SHADER_VIEWS_WITH_NESTING);
+
+        // Depth scaling when opt-in is true vs false vs reduced
+        assertEquals(0, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 0, true));
+        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 1, true));
+        assertEquals(2, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 2, true));
+        assertEquals(3, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 3, true));
+        assertEquals(3, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 10, true));
+        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 10, false));
+        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(true, 10, true));
+
+        // Live shader view totals and top-level view caps
+        assertEquals(2, PortalViewIrisPolicy.getEffectiveMaxViewsWithShaders(false));
+        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxViewsWithShaders(true));
+        assertEquals(4, PortalViewIrisPolicy.getEffectiveMaxTotalLiveShaderViews(false, true));
+        assertEquals(2, PortalViewIrisPolicy.getEffectiveMaxTotalLiveShaderViews(false, false));
+        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxTotalLiveShaderViews(true, true));
+        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxTotalLiveShaderViews(true, false));
+
+        // Single top-level portal (0 remaining top-level reserved): full subtree budget = 4
+        int singlePortalSubtreeBudget = PortalViewIrisPolicy.computeAvailableLiveShaderBudgetForSubtree(4, 0);
+        assertEquals(4, singlePortalSubtreeBudget);
+        assertTrue(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 1, 3, 1, singlePortalSubtreeBudget));
+        assertTrue(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 2, 3, 3, singlePortalSubtreeBudget));
+        // Clean opaque pane fallback once depth (3) or live shader budget (4) is hit
+        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 3, 3, 2, singlePortalSubtreeBudget));
+        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 2, 3, 4, singlePortalSubtreeBudget));
+        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(false, true, 1, 3, 1, singlePortalSubtreeBudget));
+
+        // Two top-level portals: portal 0 reserves 1 slot for portal 1, so portal 0's subtree budget = 3
+        // (leaving 1 slot guaranteed for top-level portal 1 without starvation)
+        int twoPortalFirstSubtreeBudget = PortalViewIrisPolicy.computeAvailableLiveShaderBudgetForSubtree(4, 1);
+        assertEquals(3, twoPortalFirstSubtreeBudget);
+        assertTrue(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 1, 3, 2, twoPortalFirstSubtreeBudget));
+        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 1, 3, 3, twoPortalFirstSubtreeBudget));
+        assertEquals(0, PortalViewIrisPolicy.computeAvailableLiveShaderBudgetForSubtree(1, 3));
+    }
+
+    @Test
+    void dimensionPoolInFlightSlotsCannotBeReusedOrEvictedUntilReleased() {
+        DimensionPipelinePool<String, String> pool = new DimensionPipelinePool<>(2);
+        long t0 = 1_000_000_000_000L;
+        UUID childId = UUID.randomUUID();
+        UUID parentId = UUID.randomUUID();
+        UUID otherId = UUID.randomUUID();
+
+        // Child slot rendered in Nether on frame 1
+        Slot<String, String> childSlot = new Slot<>("minecraft:the_nether", "p-child", "t-child", childId, 1L, t0);
+        pool.add(childSlot);
+        Slot<String, String> extraNether = new Slot<>("minecraft:the_nether", "p-extra", "t-extra", otherId, 1L, t0 + 1);
+        pool.add(extraNether);
+
+        // Pin childSlot as in-flight while parent composites childSlot's target
+        pool.markInFlight(childSlot);
+        assertTrue(childSlot.isInFlight());
+        assertTrue(pool.hasActive());
+
+        // Same-dimension reuse must skip in-flight childSlot (even on a later frame)
+        assertSame(extraNether, pool.findReusable(parentId, "minecraft:the_nether", 2L));
+        pool.markInFlight(extraNether);
+        assertNull(pool.findReusable(parentId, "minecraft:the_nether", 2L));
+
+        // Eviction at capacity must skip both in-flight slots (even if duplicate dimension & old frame)
+        assertNull(pool.evictIfNeeded("minecraft:the_end", 2L));
+
+        // Expiry, removeDimension, and removeAllInactive must preserve in-flight slots
+        long wayLater = t0 + PortalViewIrisPolicy.IDLE_EXPIRY_NANOS * 10L;
+        assertTrue(pool.removeExpiredExtras(wayLater, PortalViewIrisPolicy.IDLE_EXPIRY_NANOS).isEmpty());
+        assertTrue(pool.removeDimension("minecraft:the_nether").isEmpty());
+        assertTrue(pool.removeAllInactive().isEmpty());
+        assertEquals(2, pool.size());
+
+        // Nested pin refcounting: 2nd markInFlight requires 2 releases before slot becomes reusable/evictable
+        pool.markInFlight(childSlot);
+        pool.releaseInFlight(childSlot);
+        assertTrue(childSlot.isInFlight());
+        assertNull(pool.findReusable(childId, "minecraft:the_nether", 2L));
+
+        // Releasing childSlot restores reuse and eviction
+        pool.releaseInFlight(childSlot);
+        assertFalse(childSlot.isInFlight());
+        assertSame(childSlot, pool.findReusable(childId, "minecraft:the_nether", 2L));
+        Slot<String, String> evicted = pool.evictIfNeeded("minecraft:the_end", 2L);
+        assertSame(childSlot, evicted);
+        assertEquals(1, pool.size());
+
+        // clearAllInFlight unpins any remaining slots (defensive frame-boundary cleanup)
+        pool.clearAllInFlight();
+        assertFalse(extraNether.isInFlight());
+        assertFalse(pool.hasActive());
+        assertEquals(1, pool.removeAllInactive().size());
+        assertTrue(pool.isEmpty());
     }
 
     @Test
@@ -292,15 +395,82 @@ class PortalViewIrisLifecycleTest {
         boolean callsCollectNestedIris = false;
         boolean callsPostRenderIrisNested = false;
         boolean callsViewPassPolicy = false;
+        boolean callsMaxShaderDepth = false;
+        boolean callsTotalLiveShaderViews = false;
+        boolean callsCanRenderLiveNested = false;
+        boolean callsSubtreeBudget = false;
+        boolean readsEnableNestedShaderPortals = false;
+        boolean callsPinTarget = false;
+        boolean callsUnpinTarget = false;
+        boolean callsMaxViewDepthInRenderLevelInto = false;
+        int liveShaderViewsWritesInInner = 0;
+        boolean writesPlaceholderOnlyInInner = false;
 
         for (MethodNode m : node.methods) {
-            for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-                if (insn instanceof MethodInsnNode mi) {
+            int lastNestedPortalViewCallIndex = -1;
+            int firstAcquireIrisTargetIndex = -1;
+            int lastDeferCompileInRenderLevelInto = -1;
+            int lastReusableCheckInRenderLevelInto = -1;
+            int insnIndex = 0;
+
+            for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext(), insnIndex++) {
+                if (insn instanceof FieldInsnNode fi) {
+                    if ("qouteall/imm_ptl/core/IPGlobal".equals(fi.owner)
+                        && "enableNestedShaderPortals".equals(fi.name)) {
+                        readsEnableNestedShaderPortals = true;
+                    }
+                    if ("renderPortalViewInner".equals(m.name)) {
+                        if ("qouteall/imm_ptl/core/render/portalview/PortalViewRenderer".equals(fi.owner)
+                            && "liveShaderViewsThisFrame".equals(fi.name)
+                            && insn.getOpcode() == org.objectweb.asm.Opcodes.PUTSTATIC) {
+                            liveShaderViewsWritesInInner++;
+                        }
+                        if ("qouteall/imm_ptl/core/render/portalview/PortalViewRenderer$PortalView".equals(fi.owner)
+                            && "placeholderOnly".equals(fi.name)
+                            && insn.getOpcode() == org.objectweb.asm.Opcodes.PUTFIELD) {
+                            writesPlaceholderOnlyInInner = true;
+                        }
+                    }
+                }
+                else if (insn instanceof MethodInsnNode mi) {
                     if ("<clinit>".equals(m.name)) {
                         assertFalse(
                             "net/minecraft/client/Minecraft".equals(mi.owner) && "getInstance".equals(mi.name),
                             "PortalViewRenderer.<clinit> must not eagerly call Minecraft.getInstance()"
                         );
+                    }
+                    if ("renderPortalViewInner".equals(m.name)) {
+                        assertFalse(
+                            "acquirePortalViewTarget".equals(mi.name),
+                            "renderPortalViewInner must NOT acquire Iris target before nested child rendering"
+                        );
+                    }
+                    if ("renderLevelInto".equals(m.name)) {
+                        if ("qouteall/imm_ptl/core/render/portalview/PortalViewRenderer".equals(mi.owner)
+                            && "renderPortalView".equals(mi.name)) {
+                            lastNestedPortalViewCallIndex = insnIndex;
+                        }
+                        if ("acquirePortalViewTarget".equals(mi.name) && firstAcquireIrisTargetIndex < 0) {
+                            firstAcquireIrisTargetIndex = insnIndex;
+                        }
+                        if ("shouldDeferFirstIrisCompile".equals(mi.name)) {
+                            lastDeferCompileInRenderLevelInto = insnIndex;
+                        }
+                        if ("hasReusablePortalViewPipeline".equals(mi.name)) {
+                            lastReusableCheckInRenderLevelInto = insnIndex;
+                        }
+                        if ("qouteall/imm_ptl/core/render/portalview/PortalViewRenderer$VrCameraPolicy".equals(mi.owner)
+                            && "getEffectiveMaxViewDepth".equals(mi.name)) {
+                            callsMaxViewDepthInRenderLevelInto = true;
+                        }
+                    }
+                    if ("qouteall/imm_ptl/core/compat/iris_compatibility/IrisInterface$Invoker".equals(mi.owner)) {
+                        if ("pinPortalViewTarget".equals(mi.name)) {
+                            callsPinTarget = true;
+                        }
+                        else if ("unpinPortalViewTarget".equals(mi.name)) {
+                            callsUnpinTarget = true;
+                        }
                     }
                     if ("qouteall/imm_ptl/core/render/portalview/PortalViewIrisPolicy".equals(mi.owner)) {
                         if ("shouldUseShaderFallbackForSlot".equals(mi.name)) {
@@ -315,8 +485,39 @@ class PortalViewIrisLifecycleTest {
                         else if ("shouldAddLevelRendererViewPass".equals(mi.name)) {
                             callsViewPassPolicy = true;
                         }
+                        else if ("getEffectiveMaxShaderViewDepth".equals(mi.name)) {
+                            callsMaxShaderDepth = true;
+                        }
+                        else if ("getEffectiveMaxTotalLiveShaderViews".equals(mi.name)) {
+                            callsTotalLiveShaderViews = true;
+                        }
+                        else if ("canRenderLiveNestedIrisView".equals(mi.name)) {
+                            callsCanRenderLiveNested = true;
+                        }
+                        else if ("computeAvailableLiveShaderBudgetForSubtree".equals(mi.name)) {
+                            callsSubtreeBudget = true;
+                        }
                     }
                 }
+            }
+
+            if ("renderLevelInto".equals(m.name)) {
+                assertTrue(lastNestedPortalViewCallIndex >= 0, "renderLevelInto must call renderPortalView for nested children");
+                assertTrue(firstAcquireIrisTargetIndex >= 0, "renderLevelInto must call acquirePortalViewTarget");
+                assertTrue(
+                    lastNestedPortalViewCallIndex < firstAcquireIrisTargetIndex,
+                    "Nested child rendering must finish before acquirePortalViewTarget in renderLevelInto"
+                );
+                assertTrue(
+                    lastDeferCompileInRenderLevelInto > lastNestedPortalViewCallIndex
+                        && lastDeferCompileInRenderLevelInto < firstAcquireIrisTargetIndex,
+                    "renderLevelInto must re-check shouldDeferFirstIrisCompile after nested renderPortalView and before acquirePortalViewTarget"
+                );
+                assertTrue(
+                    lastReusableCheckInRenderLevelInto > lastNestedPortalViewCallIndex
+                        && lastReusableCheckInRenderLevelInto < firstAcquireIrisTargetIndex,
+                    "renderLevelInto must re-check hasReusablePortalViewPipeline after nested renderPortalView and before acquirePortalViewTarget"
+                );
             }
         }
 
@@ -324,5 +525,15 @@ class PortalViewIrisLifecycleTest {
         assertTrue(callsCollectNestedIris, "PortalViewRenderer must collect nested Iris fallback portals");
         assertTrue(callsPostRenderIrisNested, "PortalViewRenderer must draw nested Iris fallback panes after final pass");
         assertTrue(callsViewPassPolicy, "PortalViewRenderer.shouldAddViewPass must delegate to shouldAddLevelRendererViewPass");
+        assertTrue(readsEnableNestedShaderPortals, "PortalViewRenderer must check IPGlobal.enableNestedShaderPortals");
+        assertTrue(callsMaxShaderDepth, "PortalViewRenderer must query getEffectiveMaxShaderViewDepth");
+        assertTrue(callsMaxViewDepthInRenderLevelInto, "renderLevelInto must query VrCameraPolicy.getEffectiveMaxViewDepth for nested fallback collection");
+        assertTrue(callsTotalLiveShaderViews, "PortalViewRenderer must query getEffectiveMaxTotalLiveShaderViews");
+        assertTrue(callsCanRenderLiveNested, "PortalViewRenderer must check canRenderLiveNestedIrisView");
+        assertTrue(callsSubtreeBudget, "PortalViewRenderer must reserve top-level shader budget via computeAvailableLiveShaderBudgetForSubtree");
+        assertTrue(callsPinTarget, "PortalViewRenderer must pin live nested Iris targets via pinPortalViewTarget");
+        assertTrue(callsUnpinTarget, "PortalViewRenderer must unpin nested Iris targets via unpinPortalViewTarget");
+        assertTrue(liveShaderViewsWritesInInner >= 2, "renderPortalViewInner must both reserve and roll back liveShaderViewsThisFrame on null target");
+        assertTrue(writesPlaceholderOnlyInInner, "renderPortalViewInner must mark deferred parent fallback views with placeholderOnly");
     }
 }

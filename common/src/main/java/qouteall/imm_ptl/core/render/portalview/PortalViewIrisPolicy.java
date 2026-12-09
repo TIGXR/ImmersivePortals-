@@ -2,12 +2,16 @@ package qouteall.imm_ptl.core.render.portalview;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -34,6 +38,15 @@ public final class PortalViewIrisPolicy {
 
     public static final int MIN_SHADER_RESOLUTION_SCALE = 25;
     public static final int MAX_SHADER_RESOLUTION_SCALE = 100;
+
+    /** Maximum pooled non-Iris portal TextureTargets retained across frames. */
+    public static final int MAX_POOLED_TARGETS = 12;
+
+    /** Maximum live recursion depth when {@code enableNestedShaderPortals} is enabled. */
+    public static final int MAX_NESTED_SHADER_DEPTH = 3;
+
+    /** Maximum total live Iris shader views per frame when {@code enableNestedShaderPortals} is enabled. */
+    public static final int MAX_LIVE_SHADER_VIEWS_WITH_NESTING = 4;
 
     private PortalViewIrisPolicy() {}
 
@@ -139,6 +152,53 @@ public final class PortalViewIrisPolicy {
         return irisView && viewDepth < maxViewDepth;
     }
 
+    public static int getEffectiveMaxShaderViewDepth(
+        boolean reduced,
+        int maxPortalLayer,
+        boolean enableNestedShaderPortals
+    ) {
+        if (maxPortalLayer <= 0) {
+            return 0;
+        }
+        int cap = (reduced || !enableNestedShaderPortals) ? 1 : MAX_NESTED_SHADER_DEPTH;
+        return Math.min(cap, maxPortalLayer);
+    }
+
+    public static int getEffectiveMaxViewsWithShaders(boolean reduced) {
+        return reduced ? 1 : 2;
+    }
+
+    public static int getEffectiveMaxTotalLiveShaderViews(
+        boolean reduced,
+        boolean enableNestedShaderPortals
+    ) {
+        if (reduced) {
+            return 1;
+        }
+        return enableNestedShaderPortals ? MAX_LIVE_SHADER_VIEWS_WITH_NESTING : 2;
+    }
+
+    public static boolean canRenderLiveNestedIrisView(
+        boolean irisView,
+        boolean enableNestedShaderPortals,
+        int viewDepth,
+        int maxShaderViewDepth,
+        int liveShaderViewsUsed,
+        int availableLiveShaderBudget
+    ) {
+        return irisView
+            && enableNestedShaderPortals
+            && viewDepth < maxShaderViewDepth
+            && liveShaderViewsUsed < availableLiveShaderBudget;
+    }
+
+    public static int computeAvailableLiveShaderBudgetForSubtree(
+        int totalLiveShaderBudget,
+        int reservedRemainingTopLevel
+    ) {
+        return Math.max(0, totalLiveShaderBudget - Math.max(0, reservedRemainingTopLevel));
+    }
+
     /**
      * Whether {@code MixinLevelRenderer_Portal.ip_addPortalViewPass} should insert a frame-graph
      * pass inside {@code LevelRenderer.render(...)}.
@@ -223,6 +283,7 @@ public final class PortalViewIrisPolicy {
             public long lastUsedFrame;
             public long lastUsedNanos;
             public boolean active;
+            public int inFlightCount;
 
             public Slot(
                 Object dimension,
@@ -238,6 +299,10 @@ public final class PortalViewIrisPolicy {
                 this.assignedPortalId = assignedPortalId;
                 this.lastUsedFrame = lastUsedFrame;
                 this.lastUsedNanos = lastUsedNanos;
+            }
+
+            public boolean isInFlight() {
+                return inFlightCount > 0;
             }
         }
 
@@ -272,11 +337,41 @@ public final class PortalViewIrisPolicy {
 
         public boolean hasActive() {
             for (Slot<P, T> slot : slots) {
-                if (slot.active) {
+                if (slot.active || slot.isInFlight()) {
                     return true;
                 }
             }
             return false;
+        }
+
+        public void markInFlight(@Nullable Slot<P, T> slot) {
+            if (slot != null) {
+                slot.inFlightCount++;
+            }
+        }
+
+        public void releaseInFlight(@Nullable Slot<P, T> slot) {
+            if (slot != null) {
+                slot.inFlightCount = Math.max(0, slot.inFlightCount - 1);
+            }
+        }
+
+        public void clearAllInFlight() {
+            for (Slot<P, T> slot : slots) {
+                slot.inFlightCount = 0;
+            }
+        }
+
+        public @Nullable Slot<P, T> findSlotByTarget(@Nullable T target) {
+            if (target == null) {
+                return null;
+            }
+            for (Slot<P, T> slot : slots) {
+                if (slot.target == target) {
+                    return slot;
+                }
+            }
+            return null;
         }
 
         /**
@@ -297,7 +392,7 @@ public final class PortalViewIrisPolicy {
             }
             Slot<P, T> idleSameDim = null;
             for (Slot<P, T> slot : slots) {
-                if (slot.active || slot.lastUsedFrame == currentFrame || !slot.dimension.equals(dimension)) {
+                if (slot.active || slot.isInFlight() || slot.lastUsedFrame == currentFrame || !slot.dimension.equals(dimension)) {
                     continue;
                 }
                 if (portalId != null && portalId.equals(slot.assignedPortalId)) {
@@ -348,7 +443,7 @@ public final class PortalViewIrisPolicy {
             Slot<P, T> anyIdleVictim = null;
 
             for (Slot<P, T> slot : slots) {
-                if (slot.active || slot.lastUsedFrame == currentFrame) {
+                if (slot.active || slot.isInFlight() || slot.lastUsedFrame == currentFrame) {
                     continue;
                 }
                 if (anyIdleVictim == null) {
@@ -385,7 +480,7 @@ public final class PortalViewIrisPolicy {
             Iterator<Slot<P, T>> it = slots.iterator();
             while (it.hasNext()) {
                 Slot<P, T> slot = it.next();
-                if (slot.active) {
+                if (slot.active || slot.isInFlight()) {
                     continue;
                 }
                 int count = dimCounts.getOrDefault(slot.dimension, 0);
@@ -413,7 +508,7 @@ public final class PortalViewIrisPolicy {
             Iterator<Slot<P, T>> it = slots.iterator();
             while (it.hasNext()) {
                 Slot<P, T> slot = it.next();
-                if (!slot.active && slot.dimension.equals(dimension)) {
+                if (!slot.active && !slot.isInFlight() && slot.dimension.equals(dimension)) {
                     it.remove();
                     if (removed == null) {
                         removed = new ArrayList<>();
@@ -433,7 +528,7 @@ public final class PortalViewIrisPolicy {
             Iterator<Slot<P, T>> it = slots.iterator();
             while (it.hasNext()) {
                 Slot<P, T> slot = it.next();
-                if (!slot.active) {
+                if (!slot.active && !slot.isInFlight()) {
                     it.remove();
                     removed.add(slot);
                 }
@@ -447,6 +542,124 @@ public final class PortalViewIrisPolicy {
                 counts.merge(slot.dimension, 1, Integer::sum);
             }
             return counts;
+        }
+    }
+
+    /**
+     * Pure, Blaze3D-free target pool for non-Iris offscreen render targets.
+     * <ul>
+     *   <li>Identity-checked ownership set prevents structural double-push.</li>
+     *   <li>{@link #acquire(int, int)} scans without destroying mismatched entries mid-frame.</li>
+     *   <li>{@link #trimAndCollectDisposals(int, int)} defers buffer destruction to frame boundary
+     *       (after GPU fence) for both mismatched dimensions and excess capacity.</li>
+     * </ul>
+     */
+    public static final class TargetPool<T> {
+        private static final class Entry<T> {
+            final T target;
+            final int width;
+            final int height;
+
+            Entry(T target, int width, int height) {
+                this.target = target;
+                this.width = width;
+                this.height = height;
+            }
+        }
+
+        private final int maxPooledTargets;
+        private final ArrayDeque<Entry<T>> pool = new ArrayDeque<>();
+        private final Set<T> pooledSet = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        public TargetPool() {
+            this(MAX_POOLED_TARGETS);
+        }
+
+        public TargetPool(int maxPooledTargets) {
+            this.maxPooledTargets = Math.max(0, maxPooledTargets);
+        }
+
+        public int maxPooledTargets() {
+            return maxPooledTargets;
+        }
+
+        public int size() {
+            return pool.size();
+        }
+
+        public boolean isEmpty() {
+            return pool.isEmpty();
+        }
+
+        public boolean contains(@Nullable T target) {
+            return target != null && pooledSet.contains(target);
+        }
+
+        public @Nullable T acquire(int width, int height) {
+            if (pool.isEmpty()) {
+                return null;
+            }
+            Iterator<Entry<T>> it = pool.iterator();
+            while (it.hasNext()) {
+                Entry<T> entry = it.next();
+                if (entry.width == width && entry.height == height) {
+                    it.remove();
+                    pooledSet.remove(entry.target);
+                    return entry.target;
+                }
+            }
+            return null;
+        }
+
+        public boolean recycle(@Nullable T target, int width, int height) {
+            if (target == null || !pooledSet.add(target)) {
+                return false;
+            }
+            pool.addFirst(new Entry<>(target, width, height));
+            return true;
+        }
+
+        public List<T> trimAndCollectDisposals(int activeWidth, int activeHeight) {
+            if (pool.isEmpty()) {
+                return List.of();
+            }
+            List<T> disposals = null;
+            if (activeWidth > 0 && activeHeight > 0) {
+                Iterator<Entry<T>> it = pool.iterator();
+                while (it.hasNext()) {
+                    Entry<T> entry = it.next();
+                    if (entry.width != activeWidth || entry.height != activeHeight) {
+                        it.remove();
+                        pooledSet.remove(entry.target);
+                        if (disposals == null) {
+                            disposals = new ArrayList<>();
+                        }
+                        disposals.add(entry.target);
+                    }
+                }
+            }
+            while (pool.size() > maxPooledTargets) {
+                Entry<T> evicted = pool.removeLast();
+                pooledSet.remove(evicted.target);
+                if (disposals == null) {
+                    disposals = new ArrayList<>();
+                }
+                disposals.add(evicted.target);
+            }
+            return disposals == null ? List.of() : disposals;
+        }
+
+        public List<T> drainAll() {
+            if (pool.isEmpty()) {
+                return List.of();
+            }
+            List<T> drained = new ArrayList<>(pool.size());
+            for (Entry<T> entry : pool) {
+                drained.add(entry.target);
+            }
+            pool.clear();
+            pooledSet.clear();
+            return drained;
         }
     }
 }

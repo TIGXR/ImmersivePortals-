@@ -922,7 +922,18 @@ public class ClientDebugCommand {
         ipConfig.saveConfigFile();
     }
 
-    private static Screen createBestConfigScreen(Screen parent) {
-        return new IPVanillaConfigScreen(parent);
+    public static Screen createBestConfigScreen(Screen parent) {
+        if ("forge".equals(IPPlatform.get().getLoaderName())) {
+            return new IPVanillaConfigScreen(parent);
+        }
+        try {
+            Class.forName("me.shedaniel.clothconfig2.api.ConfigBuilder");
+            Class<?> guiClass = Class.forName("qouteall.imm_ptl.core.platform_specific.IPConfigGUI");
+            Screen screen = (Screen) guiClass.getMethod("createClothConfigScreen", Screen.class).invoke(null, parent);
+            return screen != null ? screen : new IPVanillaConfigScreen(parent);
+        }
+        catch (Throwable ignored) {
+            return new IPVanillaConfigScreen(parent);
+        }
     }
 }

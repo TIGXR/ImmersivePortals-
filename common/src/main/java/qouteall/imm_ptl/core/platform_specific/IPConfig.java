@@ -31,7 +31,7 @@ public class IPConfig {
     @ConfigEntry.Category("client")
     @ConfigEntry.BoundedDiscrete(min = 0, max = 10)
     @ConfigEntry.Gui.Tooltip
-    public int maxPortalLayer = 5;
+    public int maxPortalLayer = 2;
     @ConfigEntry.Gui.Excluded
     public boolean lagAttackProof = true;
     @ConfigEntry.Category("client")
@@ -59,6 +59,9 @@ public class IPConfig {
     @ConfigEntry.BoundedDiscrete(min = 25, max = 100)
     @ConfigEntry.Gui.Tooltip
     public int shaderPortalResolutionScale = 100;
+    @ConfigEntry.Category("client")
+    @ConfigEntry.Gui.Tooltip
+    public boolean enableNestedShaderPortals = false;
     
     // client invisible configs
     
@@ -266,6 +269,7 @@ public class IPConfig {
         IPGlobal.chunkPacketDebug = chunkPacketDebug;
         IPGlobal.saveMemoryInBufferPack = saveMemoryInBufferPack;
         IPGlobal.shaderPortalResolutionScale = shaderPortalResolutionScale;
+        IPGlobal.enableNestedShaderPortals = enableNestedShaderPortals;
         
         Helper.LOGGER.info("iPortal Config Applied");
     }
