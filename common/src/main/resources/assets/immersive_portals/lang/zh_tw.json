@@ -218,6 +218,8 @@
   "text.autoconfig.immersive_portals.option.portalsChangeGravityByDefault": "傳送門預設更改重力",
   "text.autoconfig.immersive_portals.option.clientTolerantVersionMismatchWithServer": "容忍與伺服器的版本不匹配",
   "text.autoconfig.immersive_portals.option.portalWandUsableOnSurvivalMode": "在生存模式下可以使用傳送門魔杖",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals": "巢狀著色器傳送門",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals.@Tooltip": "在巢狀傳送門內即時渲染 Iris 著色器視圖（實驗性功能；需要較高的 GPU 與顯示記憶體餘裕）。",
   "imm_ptl.conflicting_dim_stack": "由於傳送門衝突，無法設定維度堆疊",
   "imm_ptl.conflicting_dim_stack_detail": "紅色箭頭表示衝突的傳送門。一個維度的地板或天花板上不能有兩個傳送門。\n要解決此問題，您可以移除條目或停用特定連接。",
   "imm_ptl.a_dimension_of": "%1$s 的維度",

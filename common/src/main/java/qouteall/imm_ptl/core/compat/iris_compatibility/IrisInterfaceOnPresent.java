@@ -83,6 +83,21 @@ public class IrisInterfaceOnPresent extends IrisInterface.Invoker {
     }
 
     @Override
+    public void pinPortalViewTarget(@Nullable TextureTarget target) {
+        IrisViewPipelines.pinTarget(target);
+    }
+
+    @Override
+    public void unpinPortalViewTarget(@Nullable TextureTarget target) {
+        IrisViewPipelines.unpinTarget(target);
+    }
+
+    @Override
+    public boolean consumeDidCompileNewPipeline() {
+        return IrisViewPipelines.consumeDidCompileNewPipeline();
+    }
+
+    @Override
     public void setShaderClipping(@Nullable Vector4fc coefficients) {
         IrisPortalClipping.setCoefficients(coefficients);
     }

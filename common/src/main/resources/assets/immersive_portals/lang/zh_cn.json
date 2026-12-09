@@ -273,6 +273,8 @@
   "text.autoconfig.immersive_portals.option.indirectLoadingRadiusCap.@Tooltip": "控制传送门对区块加载的距离上限。",
   "text.autoconfig.immersive_portals.option.easeCreativePermission.@Tooltip": "若启用，创造模式玩家可使用/portal命令",
   "text.autoconfig.immersive_portals.option.easeCommandStickPermission.@Tooltip": "若启用，所有玩家都可以使用命令杖。若关闭，只有创造模式玩家和具有2级权限的玩家可使用。",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals": "嵌套光影传送门",
+  "text.autoconfig.immersive_portals.option.enableNestedShaderPortals.@Tooltip": "在嵌套传送门内实时渲染 Iris 光影视图（实验性功能；需要较高的 GPU 与显存余量）。",
   "imm_ptl.low_max_memory": "[沉浸传送门] 游戏仅被分配 %s MB 内存。传送门会加载更多区块并需要更多内存。建议对游戏分配更多内存以获得更流畅体验。 (使用官方启动器时，电脑内存极大的情况下也可能只对游戏分配2GB内存) 如何分配内存: ",
   "imm_ptl.command.move_portal_back_a_little": "将传送门向后移动一点",
   "imm_ptl.command_desc.move_portal_back_a_little": "可用于避免z-fighting",

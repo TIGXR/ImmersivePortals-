@@ -94,6 +94,23 @@ public class IrisInterface {
         }
 
         /**
+         * Pins {@code target}'s pooled Iris slot as in-flight so neither reuse nor eviction can
+         * touch it while an enclosing ancestor portal still needs to sample it in {@code drawViews}.
+         */
+        public void pinPortalViewTarget(@Nullable TextureTarget target) {}
+
+        /** Releases the in-flight pin on {@code target}'s pooled Iris slot. */
+        public void unpinPortalViewTarget(@Nullable TextureTarget target) {}
+
+        /**
+         * Returns {@code true} if the most recent {@link #beginPortalView} compiled a brand-new
+         * Iris camera pipeline (and clears the flag).
+         */
+        public boolean consumeDidCompileNewPipeline() {
+            return false;
+        }
+
+        /**
          * Sets the clip plane of the shader pack's G-buffer programs (clip-space coefficients, see
          * {@code ShaderClipCoefficients}), or disables clipping with null.
          */
