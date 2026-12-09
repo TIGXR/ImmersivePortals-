@@ -6,6 +6,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import qouteall.dimlib.api.DimensionAPI;
 import qouteall.imm_ptl.core.ducks.IEChunkMap;
 import qouteall.imm_ptl.core.ducks.IETrackedEntity;
@@ -58,9 +59,9 @@ public class EntitySync {
                     
                     for (ChunkMap.TrackedEntity trackedEntity : entityTrackerMap.values()) {
                         IETrackedEntity ieTrackedEntity = (IETrackedEntity) trackedEntity;
-                        
-                        long chunkPos = ieTrackedEntity.ip_getEntity().chunkPosition().pack();
-                        if (distanceManager.inEntityTickingRange(chunkPos)) {
+                        Entity entity = ieTrackedEntity.ip_getEntity();
+                        long chunkPos = entity.chunkPosition().pack();
+                        if (entity.needsSync || distanceManager.inEntityTickingRange(chunkPos)) {
                             ieTrackedEntity.ip_sendChanges();
                         }
                     }

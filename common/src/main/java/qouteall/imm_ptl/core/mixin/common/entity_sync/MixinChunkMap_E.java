@@ -83,6 +83,17 @@ public abstract class MixinChunkMap_E implements IEChunkMap {
     private void onTickEntityMovement(CallbackInfo ci) {
         ci.cancel();
     }
+
+    /**
+     * In MC 26.4, Mojang split entity change broadcasting out of {@link ChunkMap#tick()} into
+     * {@link ChunkMap#sendEntityChanges()} (invoked from {@link ServerLevel#tick}).
+     * Managed by {@link EntitySync#tick(net.minecraft.server.MinecraftServer)} inside
+     * {@link qouteall.imm_ptl.core.network.PacketRedirection#withForceRedirect}.
+     */
+    @Inject(method = "Lnet/minecraft/server/level/ChunkMap;sendEntityChanges()V", at = @At("HEAD"), cancellable = true)
+    private void onSendEntityChanges(CallbackInfo ci) {
+        ci.cancel();
+    }
     
     @Override
     public void ip_onPlayerUnload(ServerPlayer oldPlayer) {
