@@ -13,6 +13,21 @@ public class PortalEntityRenderer extends EntityRenderer<Portal, EntityRenderSta
     public PortalEntityRenderer(EntityRendererProvider.Context context) {
         super(context);
     }
+
+    /**
+     * Allocates a fresh, distinct provider instance per call.
+     * Minecraft 26.4 registers entity renderers in a MappedRegistry whose
+     * IdentityHashMap rejects registering the same cached non-capturing lambda
+     * across multiple portal EntityTypes.
+     */
+    public static EntityRendererProvider<Portal> createProvider() {
+        return new EntityRendererProvider<>() {
+            @Override
+            public EntityRenderer<Portal, EntityRenderState> create(Context context) {
+                return new PortalEntityRenderer(context);
+            }
+        };
+    }
     
     @Override
     public EntityRenderState createRenderState() {

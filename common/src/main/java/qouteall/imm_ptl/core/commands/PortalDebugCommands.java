@@ -1,17 +1,17 @@
 package qouteall.imm_ptl.core.commands;
 
-import net.minecraft.server.permissions.Permissions;
-import com.mojang.brigadier.arguments.DoubleArgumentType;
-import com.mojang.brigadier.arguments.FloatArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.DimensionArgument;
+import net.minecraft.commands.arguments.DoubleArgument;
+import net.minecraft.commands.arguments.FloatArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.core.BlockPos;
@@ -83,24 +83,24 @@ public class PortalDebugCommands {
             .literal("gui_portal")
             .then(Commands.argument("dim", DimensionArgument.dimension())
                 .then(Commands.argument("pos", Vec3Argument.vec3(false))
-                    .executes(context -> {
+                    .executes(PortalCommand.requirePortalPermission(context -> {
                         ExampleGuiPortalRendering.onCommandExecuted(
                             context.getSource().getPlayerOrException(),
                             DimensionArgument.getDimension(context, "dim"),
                             Vec3Argument.getVec3(context, "pos")
                         );
                         return 0;
-                    })
+                    }))
                 )
             ));
         
         builder.then(Commands
             .literal("isometric_enable")
-            .then(Commands.argument("viewLength", FloatArgumentType.floatArg())
-                .executes(context -> {
+            .then(Commands.argument("viewLength", FloatArgument.floatArg())
+                .executes(PortalCommand.requirePortalPermission(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     
-                    float viewLength = FloatArgumentType.getFloat(context, "viewLength");
+                    float viewLength = FloatArgument.getFloat(context, "viewLength");
                     
                     Validate.isTrue(Math.abs(viewLength) > 0.1);
                     
@@ -112,13 +112,13 @@ public class PortalDebugCommands {
                     );
                     
                     return 0;
-                })
+                }))
             )
         );
         
         builder.then(Commands
             .literal("isometric_disable")
-            .executes(context -> {
+            .executes(PortalCommand.requirePortalPermission(context -> {
                 ServerPlayer player = context.getSource().getPlayerOrException();
                 /**{@link TransformationManager.RemoteCallables#disableIsometricView()}*/
                 McRemoteProcedureCall.tellClientToInvoke(
@@ -126,12 +126,12 @@ public class PortalDebugCommands {
                     "qouteall.imm_ptl.core.render.TransformationManager.RemoteCallables.disableIsometricView"
                 );
                 return 0;
-            })
+            }))
         );
         
         builder.then(Commands
             .literal("align")
-            .executes(context -> {
+            .executes(PortalCommand.requirePortalPermission(context -> {
                 ServerPlayer player = context.getSource().getPlayerOrException();
                 
                 Vec3 pos = player.position();
@@ -148,16 +148,16 @@ public class PortalDebugCommands {
                 );
                 
                 return 0;
-            })
+            }))
         );
         
         builder.then(Commands.literal("profile")
             .then(Commands
                 .literal("set_lag_logging_threshold")
-                .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_OWNER))
-                .then(Commands.argument("ms", IntegerArgumentType.integer())
+                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_OWNERS))
+                .then(Commands.argument("ms", IntegerArgument.integer())
                     .executes(context -> {
-                        int ms = IntegerArgumentType.getInteger(context, "ms");
+                        int ms = IntegerArgument.getInteger(context, "ms");
                         ActiveProfiler.WARNING_TIME_NANOS = Duration.ofMillis(ms).toNanos();
                         
                         return 0;
@@ -165,7 +165,7 @@ public class PortalDebugCommands {
                 )
             ).then(Commands
                 .literal("gc")
-                .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_OWNER))
+                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_OWNERS))
                 .executes(context -> {
                     System.gc();
                     
@@ -188,12 +188,12 @@ public class PortalDebugCommands {
         
         builder.then(Commands
             .literal("create_command_stick")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
-            .then(Commands.argument("command", StringArgumentType.string())
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
+            .then(Commands.argument("command", StringArgument.string())
                 .executes(context -> {
                     PortalCommand.createCommandStickCommandSignal.emit(
                         context.getSource().getPlayerOrException(),
-                        StringArgumentType.getString(context, "command")
+                        StringArgument.getString(context, "command")
                     );
                     return 0;
                 })
@@ -202,11 +202,10 @@ public class PortalDebugCommands {
         
         builder.then(Commands
             .literal("accelerate")
-            .requires(PortalCommand::canUsePortalCommand)
             .then(Commands
-                .argument("v", DoubleArgumentType.doubleArg())
-                .executes(context -> {
-                    double v = DoubleArgumentType.getDouble(context, "v");
+                .argument("v", DoubleArgument.doubleArg())
+                .executes(PortalCommand.requirePortalPermission(context -> {
+                    double v = DoubleArgument.getDouble(context, "v");
                     ServerPlayer player = context.getSource().getPlayer();
                     Vec3 vec = player.getViewVector(1).scale(v / 20.0d);
                     McRemoteProcedureCall.tellClientToInvoke(
@@ -215,16 +214,15 @@ public class PortalDebugCommands {
                         vec
                     );
                     return 0;
-                })
+                }))
             )
         );
         
         builder.then(Commands
             .literal("accelerate_along")
-            .requires(PortalCommand::canUsePortalCommand)
             .then(Commands
                 .argument("vec", Vec3Argument.vec3(false))
-                .executes(context -> {
+                .executes(PortalCommand.requirePortalPermission(context -> {
                     Vec3 vec = Vec3Argument.getVec3(context, "vec");
                     McRemoteProcedureCall.tellClientToInvoke(
                         context.getSource().getPlayerOrException(),
@@ -232,20 +230,20 @@ public class PortalDebugCommands {
                         vec.scale(1.0 / 20)
                     );
                     return 0;
-                })
+                }))
             )
         );
         
         builder.then(Commands.literal("test")
-            .executes(context -> {
+            .executes(PortalCommand.requirePortalPermission(context -> {
                 return 0;
-            })
+            }))
         );
         
         builder.then(Commands
             .literal("erase_chunk")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
-            .then(Commands.argument("rChunks", IntegerArgumentType.integer())
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
+            .then(Commands.argument("rChunks", IntegerArgument.integer())
                 .executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     
@@ -253,14 +251,14 @@ public class PortalDebugCommands {
                     
                     invokeEraseChunk(
                         player.level(), center,
-                        IntegerArgumentType.getInteger(context, "rChunks"),
+                        IntegerArgument.getInteger(context, "rChunks"),
                         McHelper.getMinY(player.level()), McHelper.getMaxYExclusive(player.level())
                     );
                     
                     return 0;
                 })
-                .then(Commands.argument("downY", IntegerArgumentType.integer())
-                    .then(Commands.argument("upY", IntegerArgumentType.integer())
+                .then(Commands.argument("downY", IntegerArgument.integer())
+                    .then(Commands.argument("upY", IntegerArgument.integer())
                         .executes(context -> {
                             
                             ServerPlayer player = context.getSource().getPlayerOrException();
@@ -269,9 +267,9 @@ public class PortalDebugCommands {
                             
                             invokeEraseChunk(
                                 player.level(), center,
-                                IntegerArgumentType.getInteger(context, "rChunks"),
-                                IntegerArgumentType.getInteger(context, "downY"),
-                                IntegerArgumentType.getInteger(context, "upY")
+                                IntegerArgument.getInteger(context, "rChunks"),
+                                IntegerArgument.getInteger(context, "downY"),
+                                IntegerArgument.getInteger(context, "upY")
                             );
                             return 0;
                         })
@@ -282,7 +280,7 @@ public class PortalDebugCommands {
         
         builder.then(Commands
             .literal("report_chunk_loaders")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
             .executes(context -> {
                 ServerPlayer player = context.getSource().getPlayerOrException();
                 ChunkVisibility.foreachBaseChunkLoaders(
@@ -299,7 +297,7 @@ public class PortalDebugCommands {
         
         builder.then(Commands
             .literal("report_server_entities_nearby")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
             .executes(context -> {
                 ServerPlayer player = context.getSource().getPlayerOrException();
                 List<Entity> entities = player.level().getEntitiesOfClass(
@@ -315,7 +313,7 @@ public class PortalDebugCommands {
         
         builder.then(Commands
             .literal("report_loaded_portals")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
             .executes(context -> {
                 CommandSourceStack source = context.getSource();
                 MinecraftServer server = source.getServer();
@@ -336,13 +334,13 @@ public class PortalDebugCommands {
         );
         
         builder.then(Commands.literal("is_chunk_loaded")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .then(Commands.argument("dim", DimensionArgument.dimension())
-                .then(Commands.argument("chunkX", IntegerArgumentType.integer())
-                    .then(Commands.argument("chunkZ", IntegerArgumentType.integer())
+                .then(Commands.argument("chunkX", IntegerArgument.integer())
+                    .then(Commands.argument("chunkZ", IntegerArgument.integer())
                         .executes(context -> {
-                            int chunkX = IntegerArgumentType.getInteger(context, "chunkX");
-                            int chunkZ = IntegerArgumentType.getInteger(context, "chunkZ");
+                            int chunkX = IntegerArgument.getInteger(context, "chunkX");
+                            int chunkZ = IntegerArgument.getInteger(context, "chunkZ");
                             ServerLevel world = DimensionArgument.getDimension(context, "dim");
                             ServerPlayer player = context.getSource().getPlayerOrException();
                             
@@ -356,7 +354,7 @@ public class PortalDebugCommands {
         );
         
         builder.then(Commands.literal("report_chunk_at")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .then(Commands.argument("dim", DimensionArgument.dimension())
                 .then(Commands.argument("pos", BlockPosArgument.blockPos())
                     .executes(context -> {
@@ -374,7 +372,7 @@ public class PortalDebugCommands {
         );
         
         builder.then(Commands.literal("report_player_status")
-            .executes(context -> {
+            .executes(PortalCommand.requirePortalPermission(context -> {
                 ServerPlayer player = context.getSource().getPlayerOrException();
                 
                 String status = String.format(
@@ -393,11 +391,11 @@ public class PortalDebugCommands {
                 );
                 
                 return 0;
-            })
+            }))
         );
         
         builder.then(Commands.literal("list_portals")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
             .executes(context -> {
                 ServerPlayer player = context.getSource().getPlayerOrException();
                 
@@ -425,7 +423,7 @@ public class PortalDebugCommands {
         );
         
         builder.then(Commands.literal("report_resource_consumption")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .executes(context -> {
                 StringBuilder str = new StringBuilder();
                 
@@ -448,7 +446,7 @@ public class PortalDebugCommands {
         );
         
         builder.then(Commands.literal("report_chunk_ticket_stat")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .executes(context -> {
                 ServerLevel world = context.getSource().getLevel();
                 var chunksMap = ((IEChunkMap_Accessor) world.getChunkSource().chunkMap).ip_getChunks();
@@ -488,7 +486,7 @@ public class PortalDebugCommands {
         );
         
         builder.then(Commands.literal("report_per_player_chunk_loading")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .executes(context -> {
                 List<ServerPlayer> players = MiscHelper.getServer().getPlayerList().getPlayers();
                 for (ServerPlayer player : players) {
@@ -501,7 +499,7 @@ public class PortalDebugCommands {
         );
         
         builder.then(Commands.literal("save_all_chunks")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .executes(context -> {
                 MinecraftServer server = context.getSource().getServer();
                 server.saveAllChunks(true, true, false);
@@ -511,7 +509,7 @@ public class PortalDebugCommands {
         
         builder.then(Commands
             .literal("simplify_portal_mesh")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .executes(context -> PortalCommand.processPortalTargetedCommand(context, portal -> {
                 PortalShape portalShape = portal.getPortalShape();
                 
@@ -579,7 +577,7 @@ public class PortalDebugCommands {
         
         builder.then(Commands
             .literal("check_biome_registry")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
             .executes(context -> {
                 RegistryAccess.Frozen registryAccess = MiscHelper.getServer().registryAccess();
                 Registry<Biome> biomes = registryAccess.lookupOrThrow(Registries.BIOME);
@@ -643,31 +641,31 @@ public class PortalDebugCommands {
         
         builder.then(Commands
             .literal("nofog_enable")
-            .executes(context -> {
+            .executes(PortalCommand.requirePortalPermission(context -> {
                 McRemoteProcedureCall.tellClientToInvoke(
                     context.getSource().getPlayerOrException(),
                     "qouteall.imm_ptl.core.commands.ClientDebugCommand.RemoteCallables.setNoFog",
                     true
                 );
                 return 0;
-            })
+            }))
         );
         
         builder.then(Commands
             .literal("nofog_disable")
-            .executes(context -> {
+            .executes(PortalCommand.requirePortalPermission(context -> {
                 McRemoteProcedureCall.tellClientToInvoke(
                     context.getSource().getPlayerOrException(),
                     "qouteall.imm_ptl.core.commands.ClientDebugCommand.RemoteCallables.setNoFog",
                     false
                 );
                 return 0;
-            })
+            }))
         );
         
         builder.then(Commands
             .literal("report_air")
-            .executes(context -> {
+            .executes(PortalCommand.requirePortalPermission(context -> {
                 ServerPlayer player = context.getSource().getPlayerOrException();
                 BlockState blockState = player.level().getBlockState(player.blockPosition());
                 
@@ -676,18 +674,18 @@ public class PortalDebugCommands {
                     false
                 );
                 return 0;
-            })
+            }))
         );
         
         builder.then(Commands
             .literal("test_invalid_rpc")
-            .executes(context -> {
+            .executes(PortalCommand.requirePortalPermission(context -> {
                 McRemoteProcedureCall.tellClientToInvoke(
                     context.getSource().getPlayerOrException(),
                     "qouteall.imm_ptl.core.commands.ClientDebugCommand.RemoteCallables.testInvalidRPC"
                 );
                 return 0;
-            })
+            }))
         );
     }
     

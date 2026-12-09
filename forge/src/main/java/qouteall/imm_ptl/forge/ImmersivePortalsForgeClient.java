@@ -254,7 +254,7 @@ public final class ImmersivePortalsForgeClient {
         for (EntityType<?> entityType : portalTypes) {
             event.registerEntityRenderer(
                 (EntityType) entityType,
-                (EntityRendererProvider) PortalEntityRenderer::new
+                (EntityRendererProvider) PortalEntityRenderer.createProvider()
             );
         }
         event.registerEntityRenderer(

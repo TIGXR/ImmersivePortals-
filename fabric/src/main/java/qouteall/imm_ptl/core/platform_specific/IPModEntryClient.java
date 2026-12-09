@@ -57,7 +57,7 @@ public class IPModEntryClient implements ClientModInitializer {
             entityType -> Registry.register(
                 BuiltInClientRegistries.ENTITY_RENDERER,
                 BuiltInRegistries.ENTITY_TYPE.getKey(entityType),
-                (EntityRendererProvider) PortalEntityRenderer::new
+                (EntityRendererProvider) PortalEntityRenderer.createProvider()
             )
         );
         

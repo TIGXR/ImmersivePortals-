@@ -159,7 +159,7 @@ public final class ImmersivePortalsNeoForgeClient {
             for (EntityType<?> entityType : portalTypes) {
                 helper.register(
                     BuiltInRegistries.ENTITY_TYPE.getKey(entityType),
-                    (EntityRendererProvider) PortalEntityRenderer::new
+                    (EntityRendererProvider) PortalEntityRenderer.createProvider()
                 );
             }
             helper.register(

@@ -2,11 +2,8 @@ package qouteall.imm_ptl.core.commands;
 
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.server.permissions.Permissions;
+import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.DoubleArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -17,12 +14,17 @@ import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.commands.CommandBuildContext;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.BooleanArgument;
 import net.minecraft.commands.arguments.ComponentArgument;
 import net.minecraft.commands.arguments.CompoundTagArgument;
 import net.minecraft.commands.arguments.DimensionArgument;
+import net.minecraft.commands.arguments.DoubleArgument;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.commands.arguments.coordinates.ColumnPosArgument;
 import net.minecraft.commands.arguments.coordinates.RotationArgument;
@@ -111,8 +113,7 @@ public class PortalCommand {
         CommandBuildContext ctx
     ) {
         LiteralArgumentBuilder<CommandSourceStack> builder = Commands
-            .literal("portal")
-            .requires(PortalCommand::canUsePortalCommand);
+            .literal("portal");
         
         registerPortalTargetedCommands(builder, ctx);
         
@@ -127,12 +128,11 @@ public class PortalCommand {
         
         LiteralArgumentBuilder<CommandSourceStack> global =
             Commands.literal("global")
-                .requires(commandSource -> commandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER));
+                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS));
         registerGlobalPortalCommands(global);
         builder.then(global);
         
-        LiteralArgumentBuilder<CommandSourceStack> debugBuilder = Commands.literal("debug")
-            .requires(PortalCommand::canUsePortalCommand);
+        LiteralArgumentBuilder<CommandSourceStack> debugBuilder = Commands.literal("debug");
         PortalDebugCommands.registerDebugCommands(debugBuilder);
         builder.then(debugBuilder);
         
@@ -155,6 +155,18 @@ public class PortalCommand {
         }
         
         return commandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
+    }
+
+    static Command<CommandSourceStack> requirePortalPermission(Command<CommandSourceStack> action) {
+        return context -> {
+            if (!canUsePortalCommand(context.getSource())) {
+                context.getSource().sendFailure(
+                    Component.literal("You do not have permission to use this command.")
+                );
+                return 0;
+            }
+            return action.run(context);
+        };
     }
     
     private static void registerGlobalPortalCommands(
@@ -205,9 +217,9 @@ public class PortalCommand {
                 );
                 return 0;
             })
-            .then(Commands.argument("id", IntegerArgumentType.integer())
+            .then(Commands.argument("id", IntegerArgument.integer())
                 .executes(context -> {
-                    int id = IntegerArgumentType.getInteger(context, "id");
+                    int id = IntegerArgument.getInteger(context, "id");
                     WorldWrappingPortal.invokeRemoveWrappingZone(
                         context.getSource().getLevel(),
                         id,
@@ -235,9 +247,9 @@ public class PortalCommand {
                 );
                 return 0;
             })
-            .then(Commands.argument("id", IntegerArgumentType.integer())
+            .then(Commands.argument("id", IntegerArgument.integer())
                 .executes(context -> {
-                    int id = IntegerArgumentType.getInteger(context, "id");
+                    int id = IntegerArgument.getInteger(context, "id");
                     BorderBarrierFiller.onCommandExecuted(
                         context.getSource().getPlayerOrException(),
                         id
@@ -599,14 +611,14 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("move_portal")
-            .then(Commands.argument("distance", DoubleArgumentType.doubleArg())
+            .then(Commands.argument("distance", DoubleArgument.doubleArg())
                 .executes(context -> processPortalTargetedCommand(
                     context, portal -> {
                         try {
                             sendEditBiWayPortalWarning(context, portal);
                             
                             double distance =
-                                DoubleArgumentType.getDouble(context, "distance");
+                                DoubleArgument.getDouble(context, "distance");
                             
                             ServerPlayer player = context.getSource().getPlayerOrException();
                             Vec3 viewVector = player.getLookAngle();
@@ -630,14 +642,14 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("move_portal_destination")
-            .then(Commands.argument("distance", DoubleArgumentType.doubleArg())
+            .then(Commands.argument("distance", DoubleArgument.doubleArg())
                 .executes(context -> processPortalTargetedCommand(
                     context, portal -> {
                         try {
                             sendEditBiWayPortalWarning(context, portal);
                             
                             double distance =
-                                DoubleArgumentType.getDouble(context, "distance");
+                                DoubleArgument.getDouble(context, "distance");
                             
                             ServerPlayer player = context.getSource().getPlayerOrException();
                             Vec3 viewVector = player.getLookAngle();
@@ -692,8 +704,8 @@ public class PortalCommand {
                 ))
                 .then(Commands.argument("dimension", DimensionArgument.dimension())
                     .then(Commands.argument("destination", Vec3Argument.vec3(false))
-                        .then(Commands.argument("isBiFaced", BoolArgumentType.bool())
-                            .then(Commands.argument("isBiWay", BoolArgumentType.bool())
+                        .then(Commands.argument("isBiFaced", BooleanArgument.bool())
+                            .then(Commands.argument("isBiWay", BooleanArgument.bool())
                                 .executes(context -> processPortalTargetedCommand(
                                     context,
                                     portal -> {
@@ -706,8 +718,8 @@ public class PortalCommand {
                                                 "dimension"
                                             ).dimension(),
                                             Vec3Argument.getVec3(context, "destination"),
-                                            BoolArgumentType.getBool(context, "isBiFaced"),
-                                            BoolArgumentType.getBool(context, "isBiWay")
+                                            BooleanArgument.getBool(context, "isBiFaced"),
+                                            BooleanArgument.getBool(context, "isBiWay")
                                         );
                                     }
                                 ))
@@ -729,10 +741,10 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("set_portal_scale")
-            .then(Commands.argument("scale", DoubleArgumentType.doubleArg(0))
+            .then(Commands.argument("scale", DoubleArgument.doubleArg(0))
                 .executes(context -> processPortalTargetedCommand(
                     context, portal -> {
-                        double scale = DoubleArgumentType.getDouble(context, "scale");
+                        double scale = DoubleArgument.getDouble(context, "scale");
                         
                         portal.setScaling(scale);
                         
@@ -743,10 +755,10 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("multiply_portal_scale")
-            .then(Commands.argument("scale", DoubleArgumentType.doubleArg(0))
+            .then(Commands.argument("scale", DoubleArgument.doubleArg(0))
                 .executes(context -> processPortalTargetedCommand(
                     context, portal -> {
-                        double scale = DoubleArgumentType.getDouble(context, "scale");
+                        double scale = DoubleArgument.getDouble(context, "scale");
                         
                         portal.setScaling(portal.getScaling() * scale);
                         
@@ -757,10 +769,10 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("divide_portal_scale")
-            .then(Commands.argument("scale", DoubleArgumentType.doubleArg(0))
+            .then(Commands.argument("scale", DoubleArgument.doubleArg(0))
                 .executes(context -> processPortalTargetedCommand(
                     context, portal -> {
-                        double scale = DoubleArgumentType.getDouble(context, "scale");
+                        double scale = DoubleArgument.getDouble(context, "scale");
                         
                         portal.setScaling(portal.getScaling() / scale);
                         
@@ -875,11 +887,11 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("set_portal_size")
-            .then(Commands.argument("width", DoubleArgumentType.doubleArg(0))
-                .then(Commands.argument("height", DoubleArgumentType.doubleArg(0))
+            .then(Commands.argument("width", DoubleArgument.doubleArg(0))
+                .then(Commands.argument("height", DoubleArgument.doubleArg(0))
                     .executes(context -> processPortalTargetedCommand(context, portal -> {
-                        double width = DoubleArgumentType.getDouble(context, "width");
-                        double height = DoubleArgumentType.getDouble(context, "height");
+                        double width = DoubleArgument.getDouble(context, "width");
+                        double height = DoubleArgument.getDouble(context, "height");
                         
                         portal.setWidth(width);
                         portal.setHeight(height);
@@ -900,7 +912,7 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("add_command_on_teleported")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .then(Commands.argument("subCommand", SubCommandArgumentType.instance)
                 .executes(context -> processPortalTargetedCommand(context, portal -> {
                     String subCommand = SubCommandArgumentType.get(context, "subCommand");
@@ -915,14 +927,14 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("remove_command_on_teleported_at")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
-            .then(Commands.argument("indexStartingFromZero", IntegerArgumentType.integer(0, 100))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
+            .then(Commands.argument("indexStartingFromZero", IntegerArgument.integer(0, 100))
                 .executes(context -> processPortalTargetedCommand(context, portal -> {
                     if (portal.getCommandsOnTeleported() == null) {
                         return;
                     }
                     
-                    int index = IntegerArgumentType.getInteger(context, "indexStartingFromZero");
+                    int index = IntegerArgument.getInteger(context, "indexStartingFromZero");
                     
                     if (index >= portal.getCommandsOnTeleported().size()) {
                         context.getSource().sendFailure(Component.literal("Index out of range"));
@@ -939,15 +951,15 @@ public class PortalCommand {
         // The code of command "set_command_on_teleported_at" is fully written by GitHub Copilot!!!!!!!!
         // The AI is so smart!!!!
         builder.then(Commands.literal("set_command_on_teleported_at")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
-            .then(Commands.argument("indexStartingFromZero", IntegerArgumentType.integer(0, 100))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
+            .then(Commands.argument("indexStartingFromZero", IntegerArgument.integer(0, 100))
                 .then(Commands.argument("subCommand", SubCommandArgumentType.instance)
                     .executes(context -> processPortalTargetedCommand(context, portal -> {
                         if (portal.getCommandsOnTeleported() == null) {
                             return;
                         }
                         
-                        int index = IntegerArgumentType.getInteger(context, "indexStartingFromZero");
+                        int index = IntegerArgument.getInteger(context, "indexStartingFromZero");
                         
                         if (index >= portal.getCommandsOnTeleported().size()) {
                             context.getSource().sendFailure(Component.literal("Index out of range"));
@@ -965,7 +977,7 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("clear_commands_on_teleported")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .executes(context -> processPortalTargetedCommand(context, portal -> {
                 portal.setCommandsOnTeleported(null);
                 portal.reloadAndSyncToClient();
@@ -985,10 +997,10 @@ public class PortalCommand {
             .executes(context -> processPortalTargetedCommand(context, portal -> {
                 invokeSculpt(context, portal, true);
             }))
-            .then(Commands.argument("adjustPortalBounds", BoolArgumentType.bool())
+            .then(Commands.argument("adjustPortalBounds", BooleanArgument.bool())
                 .executes(context -> processPortalTargetedCommand(context, portal -> {
                     boolean adjustPortalBounds =
-                        BoolArgumentType.getBool(context, "adjustPortalBounds");
+                        BooleanArgument.getBool(context, "adjustPortalBounds");
                     invokeSculpt(context, portal, adjustPortalBounds);
                 }))
             )
@@ -1131,7 +1143,7 @@ public class PortalCommand {
     ) {
         builder.then(Commands.literal(literal)
             .then(Commands.argument("rotatingAxis", Vec3Argument.vec3(false))
-                .then(Commands.argument("angleDegrees", DoubleArgumentType.doubleArg())
+                .then(Commands.argument("angleDegrees", DoubleArgument.doubleArg())
                     .executes(context -> processPortalTargetedCommand(
                         context,
                         portal -> {
@@ -1148,7 +1160,7 @@ public class PortalCommand {
         
         builder.then(Commands.literal(literal + "_along")
             .then(Commands.literal("x")
-                .then(Commands.argument("angleDegrees", DoubleArgumentType.doubleArg())
+                .then(Commands.argument("angleDegrees", DoubleArgument.doubleArg())
                     .executes(context -> processPortalTargetedCommand(
                         context,
                         portal -> {
@@ -1158,7 +1170,7 @@ public class PortalCommand {
                 )
             )
             .then(Commands.literal("y")
-                .then(Commands.argument("angleDegrees", DoubleArgumentType.doubleArg())
+                .then(Commands.argument("angleDegrees", DoubleArgument.doubleArg())
                     .executes(context -> processPortalTargetedCommand(
                         context,
                         portal -> {
@@ -1168,7 +1180,7 @@ public class PortalCommand {
                 )
             )
             .then(Commands.literal("z")
-                .then(Commands.argument("angleDegrees", DoubleArgumentType.doubleArg())
+                .then(Commands.argument("angleDegrees", DoubleArgument.doubleArg())
                     .executes(context -> processPortalTargetedCommand(
                         context,
                         portal -> {
@@ -1184,7 +1196,7 @@ public class PortalCommand {
         sendEditBiWayPortalWarning(context, portal);
         
         double angleDegrees =
-            DoubleArgumentType.getDouble(context, "angleDegrees");
+            DoubleArgument.getDouble(context, "angleDegrees");
         
         
         DQuaternion rot = angleDegrees != 0 ? DQuaternion.rotationByDegrees(
@@ -1201,13 +1213,13 @@ public class PortalCommand {
         LiteralArgumentBuilder<CommandSourceStack> builder
     ) {
         builder.then(Commands.literal("cb_make_portal")
-            .then(Commands.argument("width", DoubleArgumentType.doubleArg())
-                .then(Commands.argument("height", DoubleArgumentType.doubleArg())
+            .then(Commands.argument("width", DoubleArgument.doubleArg())
+                .then(Commands.argument("height", DoubleArgument.doubleArg())
                     .then(Commands.argument("from", EntityArgument.entity())
                         .then(Commands.argument("to", EntityArgument.entity())
-                            .executes(context -> {
-                                double width = DoubleArgumentType.getDouble(context, "width");
-                                double height = DoubleArgumentType.getDouble(context, "height");
+                            .executes(requirePortalPermission(context -> {
+                                double width = DoubleArgument.getDouble(context, "width");
+                                double height = DoubleArgument.getDouble(context, "height");
                                 
                                 Entity fromEntity = EntityArgument.getEntity(context, "from");
                                 Entity toEntity = EntityArgument.getEntity(context, "to");
@@ -1215,21 +1227,21 @@ public class PortalCommand {
                                 invokeCbMakePortal(width, height, fromEntity, toEntity, "");
                                 
                                 return 0;
-                            })
-                            .then(Commands.argument("portalName", StringArgumentType.string())
-                                .executes(context -> {
-                                    double width = DoubleArgumentType.getDouble(context, "width");
-                                    double height = DoubleArgumentType.getDouble(context, "height");
+                            }))
+                            .then(Commands.argument("portalName", StringArgument.string())
+                                .executes(requirePortalPermission(context -> {
+                                    double width = DoubleArgument.getDouble(context, "width");
+                                    double height = DoubleArgument.getDouble(context, "height");
                                     
                                     Entity fromEntity = EntityArgument.getEntity(context, "from");
                                     Entity toEntity = EntityArgument.getEntity(context, "to");
                                     
-                                    String portalName = StringArgumentType.getString(context, "portalName");
+                                    String portalName = StringArgument.getString(context, "portalName");
                                     
                                     invokeCbMakePortal(width, height, fromEntity, toEntity, portalName);
                                     
                                     return 0;
-                                })
+                                }))
                             )
                         )
                     )
@@ -1269,7 +1281,7 @@ public class PortalCommand {
     ) {
         builder.then(Commands.literal("tpme")
             .then(Commands.argument("target", EntityArgument.entity())
-                .executes(context -> {
+                .executes(requirePortalPermission(context -> {
                     Entity entity = EntityArgument.getEntity(context, "target");
                     
                     ServerTeleportationManager.of(context.getSource().getServer()).forceTeleportPlayer(
@@ -1287,10 +1299,10 @@ public class PortalCommand {
                     );
                     
                     return 1;
-                })
+                }))
             )
             .then(Commands.argument("dest", Vec3Argument.vec3())
-                .executes(context -> {
+                .executes(requirePortalPermission(context -> {
                     Vec3 dest = Vec3Argument.getVec3(context, "dest");
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     
@@ -1309,11 +1321,11 @@ public class PortalCommand {
                     );
                     
                     return 1;
-                })
+                }))
             )
             .then(Commands.argument("dim", DimensionArgument.dimension())
                 .then(Commands.argument("dest", Vec3Argument.vec3())
-                    .executes(context -> {
+                    .executes(requirePortalPermission(context -> {
                         ResourceKey<Level> dim = DimensionArgument.getDimension(
                             context,
                             "dim"
@@ -1335,13 +1347,13 @@ public class PortalCommand {
                         );
                         
                         return 1;
-                    })
+                    }))
                 )
             )
         );
         
         builder.then(Commands.literal("tp")
-            .requires(commandSource -> commandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .then(Commands.argument("from", EntityArgument.entities())
                 .then(Commands.argument("to", EntityArgument.entity())
                     .executes(context -> {
@@ -1427,15 +1439,15 @@ public class PortalCommand {
         
         // By LoganDark :D
         builder.then(Commands.literal("make_portal")
-            .then(Commands.argument("width", DoubleArgumentType.doubleArg())
-                .then(Commands.argument("height", DoubleArgumentType.doubleArg())
+            .then(Commands.argument("width", DoubleArgument.doubleArg())
+                .then(Commands.argument("height", DoubleArgument.doubleArg())
                     .then(Commands.argument("to", DimensionArgument.dimension())
                         .then(Commands.argument("dest", Vec3Argument.vec3(false))
-                            .executes(PortalCommand::placePortalAbsolute)
+                            .executes(requirePortalPermission(PortalCommand::placePortalAbsolute))
                         )
                         .then(Commands.literal("shift")
-                            .then(Commands.argument("dist", DoubleArgumentType.doubleArg())
-                                .executes(PortalCommand::placePortalShift)
+                            .then(Commands.argument("dist", DoubleArgument.doubleArg())
+                                .executes(requirePortalPermission(PortalCommand::placePortalShift))
                             )
                         )
                     )
@@ -1444,7 +1456,7 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("goback")
-            .executes(context -> {
+            .executes(requirePortalPermission(context -> {
                 ServerPlayer player = context.getSource().getPlayerOrException();
                 ServerTeleportationManager serverTeleportationManager =
                     ServerTeleportationManager.of(context.getSource().getServer());
@@ -1459,20 +1471,20 @@ public class PortalCommand {
                     );
                 }
                 return 0;
-            })
+            }))
         );
         
         builder.then(Commands.literal("create_small_inward_wrapping")
             .then(Commands.argument("p1", Vec3Argument.vec3(false))
                 .then(Commands.argument("p2", Vec3Argument.vec3(false))
-                    .executes(context -> {
+                    .executes(requirePortalPermission(context -> {
                         Vec3 p1 = Vec3Argument.getVec3(context, "p1");
                         Vec3 p2 = Vec3Argument.getVec3(context, "p2");
                         AABB box = new AABB(p1, p2);
                         ServerLevel world = context.getSource().getLevel();
                         addSmallWorldWrappingPortals(box, world, true);
                         return 0;
-                    })
+                    }))
                 )
             )
         );
@@ -1480,14 +1492,14 @@ public class PortalCommand {
         builder.then(Commands.literal("create_small_outward_wrapping")
             .then(Commands.argument("p1", Vec3Argument.vec3(false))
                 .then(Commands.argument("p2", Vec3Argument.vec3(false))
-                    .executes(context -> {
+                    .executes(requirePortalPermission(context -> {
                         Vec3 p1 = Vec3Argument.getVec3(context, "p1");
                         Vec3 p2 = Vec3Argument.getVec3(context, "p2");
                         AABB box = new AABB(p1, p2);
                         ServerLevel world = context.getSource().getLevel();
                         addSmallWorldWrappingPortals(box, world, false);
                         return 0;
-                    })
+                    }))
                 )
             )
         );
@@ -1495,33 +1507,33 @@ public class PortalCommand {
         builder.then(Commands.literal("create_scaled_box_view")
             .then(Commands.argument("p1", BlockPosArgument.blockPos())
                 .then(Commands.argument("p2", BlockPosArgument.blockPos())
-                    .then(Commands.argument("scale", DoubleArgumentType.doubleArg())
+                    .then(Commands.argument("scale", DoubleArgument.doubleArg())
                         .then(Commands.argument("placeTargetEntity", EntityArgument.entity())
-                            .then(Commands.argument("biWay", BoolArgumentType.bool())
-                                .executes(context -> {
+                            .then(Commands.argument("biWay", BooleanArgument.bool())
+                                .executes(requirePortalPermission(context -> {
                                     invokeOldCreateScaledViewCommand(
                                         context,
                                         false,
                                         false,
                                         false,
                                         false,
-                                        BoolArgumentType.getBool(context, "biWay")
+                                        BooleanArgument.getBool(context, "biWay")
                                     );
                                     return 0;
-                                })
-                                .then(Commands.argument("teleportChangesScale", BoolArgumentType.bool())
-                                    .executes(context -> {
-                                        boolean teleportChangesScale = BoolArgumentType.getBool(context, "teleportChangesScale");
+                                }))
+                                .then(Commands.argument("teleportChangesScale", BooleanArgument.bool())
+                                    .executes(requirePortalPermission(context -> {
+                                        boolean teleportChangesScale = BooleanArgument.getBool(context, "teleportChangesScale");
                                         invokeOldCreateScaledViewCommand(
                                             context,
                                             teleportChangesScale,
                                             false,
                                             false,
                                             false,
-                                            BoolArgumentType.getBool(context, "biWay")
+                                            BooleanArgument.getBool(context, "biWay")
                                         );
                                         return 0;
-                                    })
+                                    }))
                                 )
                             )
                         )
@@ -1533,9 +1545,9 @@ public class PortalCommand {
         builder.then(Commands.literal("create_scaled_box_view_optimized")
             .then(Commands.argument("p1", BlockPosArgument.blockPos())
                 .then(Commands.argument("p2", BlockPosArgument.blockPos())
-                    .then(Commands.argument("scale", DoubleArgumentType.doubleArg())
+                    .then(Commands.argument("scale", DoubleArgument.doubleArg())
                         .then(Commands.argument("placeTargetEntity", EntityArgument.entity())
-                            .executes(context -> {
+                            .executes(requirePortalPermission(context -> {
                                 BlockPos bp1 = BlockPosArgument.getSpawnablePos(context, "p1");
                                 BlockPos bp2 = BlockPosArgument.getSpawnablePos(context, "p2");
                                 IntBox intBox = new IntBox(bp1, bp2);
@@ -1548,7 +1560,7 @@ public class PortalCommand {
                                 AABB area = intBox.toRealNumberBox();
                                 ServerLevel areaWorld = context.getSource().getLevel();
                                 
-                                double scale = DoubleArgumentType.getDouble(context, "scale");
+                                double scale = DoubleArgument.getDouble(context, "scale");
                                 
                                 double thisSideWidth = area.getXsize() / scale;
                                 double thisSideHeight = area.getYsize() / scale;
@@ -1582,7 +1594,7 @@ public class PortalCommand {
                                 McHelper.spawnServerEntity(reverse);
                                 
                                 return 0;
-                            })
+                            }))
                         )
                     )
                 )
@@ -1598,11 +1610,11 @@ public class PortalCommand {
                     .then(Commands
                         .literal("roomNumber")
                         .then(Commands
-                            .argument("roomNumber", IntegerArgumentType.integer(2, 500))
-                            .executes(context -> {
+                            .argument("roomNumber", IntegerArgument.integer(2, 500))
+                            .executes(requirePortalPermission(context -> {
                                 BlockPos roomSize =
                                     BlockPosArgument.getSpawnablePos(context, "roomSize");
-                                int roomNumber = IntegerArgumentType.getInteger(context, "roomNumber");
+                                int roomNumber = IntegerArgument.getInteger(context, "roomNumber");
                                 
                                 createConnectedRooms(
                                     context.getSource().getLevel(),
@@ -1613,7 +1625,7 @@ public class PortalCommand {
                                 );
                                 
                                 return 0;
-                            })
+                            }))
                         )
                     )
                 )
@@ -1627,14 +1639,14 @@ public class PortalCommand {
                 .then(Commands
                     .argument("boxH", BlockPosArgument.blockPos())
                     .then(Commands
-                        .argument("length", IntegerArgumentType.integer(1, 100))
-                        .executes(context -> {
+                        .argument("length", IntegerArgument.integer(1, 100))
+                        .executes(requirePortalPermission(context -> {
                             BlockPos boxL = BlockPosArgument.getSpawnablePos(context, "boxL");
                             BlockPos boxH = BlockPosArgument.getSpawnablePos(context, "boxH");
                             
                             IntBox box = new IntBox(boxL, boxH);
                             
-                            int length = IntegerArgumentType.getInteger(context, "length");
+                            int length = IntegerArgument.getInteger(context, "length");
                             
                             BlockPos size = box.getSize();
                             
@@ -1645,7 +1657,7 @@ public class PortalCommand {
                             );
                             
                             return 0;
-                        })
+                        }))
                     )
                 )
             )
@@ -1654,7 +1666,7 @@ public class PortalCommand {
         builder.then(Commands.literal("adjust_rotation_to_connect")
             .then(Commands.argument("portal1", EntityArgument.entity())
                 .then(Commands.argument("portal2", EntityArgument.entity())
-                    .executes(context -> {
+                    .executes(requirePortalPermission(context -> {
                         Entity e1 = EntityArgument.getEntity(context, "portal1");
                         Entity e2 = EntityArgument.getEntity(context, "portal2");
                         
@@ -1682,7 +1694,7 @@ public class PortalCommand {
                         portal2.reloadAndSyncToClient();
                         
                         return 0;
-                    })
+                    }))
                 )
             )
         );
@@ -1691,12 +1703,12 @@ public class PortalCommand {
             .then(Commands.argument("portals", EntityArgument.entities())
                 .then(Commands.argument("origin", Vec3Argument.vec3())
                     .then(Commands.argument("axis", Vec3Argument.vec3(false))
-                        .then(Commands.argument("angle", DoubleArgumentType.doubleArg())
-                            .executes(context -> {
+                        .then(Commands.argument("angle", DoubleArgument.doubleArg())
+                            .executes(requirePortalPermission(context -> {
                                 Collection<? extends Entity> portals = EntityArgument.getEntities(context, "portals");
                                 Vec3 origin = Vec3Argument.getVec3(context, "origin");
                                 Vec3 axis = Vec3Argument.getVec3(context, "axis").normalize();
-                                double angle = DoubleArgumentType.getDouble(context, "angle");
+                                double angle = DoubleArgument.getDouble(context, "angle");
                                 
                                 DQuaternion quaternion = DQuaternion.rotationByDegrees(axis, angle);
                                 
@@ -1722,7 +1734,7 @@ public class PortalCommand {
                                 }
                                 
                                 return 0;
-                            })
+                            }))
                         )
                     )
                 )
@@ -1732,11 +1744,11 @@ public class PortalCommand {
         builder.then(Commands.literal("scale_portals_relative_to_point")
             .then(Commands.argument("portals", EntityArgument.entities())
                 .then(Commands.argument("origin", Vec3Argument.vec3())
-                    .then(Commands.argument("scale", DoubleArgumentType.doubleArg())
-                        .executes(context -> {
+                    .then(Commands.argument("scale", DoubleArgument.doubleArg())
+                        .executes(requirePortalPermission(context -> {
                             Collection<? extends Entity> portals = EntityArgument.getEntities(context, "portals");
                             Vec3 origin = Vec3Argument.getVec3(context, "origin");
-                            double scale = DoubleArgumentType.getDouble(context, "scale");
+                            double scale = DoubleArgument.getDouble(context, "scale");
                             
                             List<Portal> portalsToReload = new ArrayList<>();
                             for (Entity entity : portals) {
@@ -1769,7 +1781,7 @@ public class PortalCommand {
                             }
                             
                             return 0;
-                        })
+                        }))
                     )
                 )
             )
@@ -1779,7 +1791,7 @@ public class PortalCommand {
             .then(Commands.argument("fromPos", Vec3Argument.vec3(false))
                 .then(Commands.argument("toPos", Vec3Argument.vec3(false))
                     .then(Commands.argument("axis", AxisArgumentType.instance)
-                        .executes(context -> {
+                        .executes(requirePortalPermission(context -> {
                             Vec3 fromPos = Vec3Argument.getVec3(context, "fromPos");
                             Vec3 toPos = Vec3Argument.getVec3(context, "toPos");
                             Direction.Axis axis = AxisArgumentType.getAxis(context, "axis");
@@ -1813,7 +1825,7 @@ public class PortalCommand {
                             McHelper.spawnServerEntity(flippedPortal);
                             
                             return 0;
-                        })
+                        }))
                     )
                 )
             )
@@ -1821,7 +1833,7 @@ public class PortalCommand {
         
         builder.then(Commands
             .literal("dimension_stack")
-            .requires(commandSource -> commandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .executes(context -> {
                 ServerPlayer player = context.getSource().getPlayerOrException();
                 
@@ -1843,7 +1855,7 @@ public class PortalCommand {
         
         builder.then(Commands
             .literal("create_command_stick")
-            .requires(serverCommandSource -> serverCommandSource.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .then(Commands.argument("command", SubCommandArgumentType.instance)
                 .executes(context -> {
                     PortalCommand.createCommandStickCommandSignal.emit(
@@ -2014,7 +2026,7 @@ public class PortalCommand {
         AABB area = intBox.toRealNumberBox();
         ServerLevel areaWorld = context.getSource().getLevel();
         
-        double scale = DoubleArgumentType.getDouble(context, "scale");
+        double scale = DoubleArgument.getDouble(context, "scale");
         
         
         PortalManipulation.createScaledBoxView(
@@ -2295,8 +2307,8 @@ public class PortalCommand {
     
     // By LoganDark :D
     private static int placePortalAbsolute(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
-        double width = DoubleArgumentType.getDouble(context, "width");
-        double height = DoubleArgumentType.getDouble(context, "height");
+        double width = DoubleArgument.getDouble(context, "width");
+        double height = DoubleArgument.getDouble(context, "height");
         ResourceKey<Level> to = DimensionArgument.getDimension(context, "to").dimension();
         Vec3 dest = Vec3Argument.getVec3(context, "dest");
         
@@ -2317,10 +2329,10 @@ public class PortalCommand {
     
     // By LoganDark :D
     private static int placePortalShift(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
-        double width = DoubleArgumentType.getDouble(context, "width");
-        double height = DoubleArgumentType.getDouble(context, "height");
+        double width = DoubleArgument.getDouble(context, "width");
+        double height = DoubleArgument.getDouble(context, "height");
         ResourceKey<Level> to = DimensionArgument.getDimension(context, "to").dimension();
-        double dist = DoubleArgumentType.getDouble(context, "dist");
+        double dist = DoubleArgument.getDouble(context, "dist");
         
         Portal portal = PortalManipulation.placePortal(width, height, context.getSource().getPlayerOrException());
         
@@ -2375,6 +2387,10 @@ public class PortalCommand {
         PortalConsumerThrowsCommandSyntaxException processCommand
     ) throws CommandSyntaxException {
         CommandSourceStack source = context.getSource();
+        if (!canUsePortalCommand(source)) {
+            source.sendFailure(Component.literal("You do not have permission to use this command."));
+            return 0;
+        }
         Entity entity = source.getEntity();
         
         if (entity instanceof ServerPlayer) {
@@ -2456,21 +2472,21 @@ public class PortalCommand {
     
     private static void registerEulerCommands(LiteralArgumentBuilder<CommandSourceStack> builder) {
         builder.then(Commands.literal("make_portal")
-            .requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .then(Commands.argument("origin", Vec3Argument.vec3(false))
                 .then(Commands.argument("rotation", RotationArgument.rotation())
-                    .then(Commands.argument("width", DoubleArgumentType.doubleArg(0))
-                        .then(Commands.argument("height", DoubleArgumentType.doubleArg(0))
-                            .then(Commands.argument("scale", DoubleArgumentType.doubleArg())
+                    .then(Commands.argument("width", DoubleArgument.doubleArg(0))
+                        .then(Commands.argument("height", DoubleArgument.doubleArg(0))
+                            .then(Commands.argument("scale", DoubleArgument.doubleArg())
                                 .then(Commands.argument("nbt", CompoundTagArgument.compoundTag())
                                     .executes(context -> {
                                         Vec3 origin = Vec3Argument.getVec3(context, "origin");
                                         Vec2 rotation = RotationArgument
                                             .getRotation(context, "rotation")
                                             .getRotation(context.getSource());
-                                        double width = DoubleArgumentType.getDouble(context, "width");
-                                        double height = DoubleArgumentType.getDouble(context, "height");
-                                        double scale = DoubleArgumentType.getDouble(context, "scale");
+                                        double width = DoubleArgument.getDouble(context, "width");
+                                        double height = DoubleArgument.getDouble(context, "height");
+                                        double scale = DoubleArgument.getDouble(context, "scale");
                                         CompoundTag nbt = CompoundTagArgument.getCompoundTag(context, "nbt");
                                         
                                         ServerLevel world = context.getSource().getLevel();
@@ -2526,19 +2542,19 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("set_this_side")
-            .requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .then(Commands.argument("origin", Vec3Argument.vec3(false))
                 .then(Commands.argument("rotation", RotationArgument.rotation())
-                    .then(Commands.argument("width", DoubleArgumentType.doubleArg(0))
-                        .then(Commands.argument("height", DoubleArgumentType.doubleArg(0))
+                    .then(Commands.argument("width", DoubleArgument.doubleArg(0))
+                        .then(Commands.argument("height", DoubleArgument.doubleArg(0))
                             .then(Commands.argument("nbt", CompoundTagArgument.compoundTag())
                                 .executes(context -> processPortalTargetedCommand(context, portal -> {
                                     Vec3 origin = Vec3Argument.getVec3(context, "origin");
                                     Vec2 rotation = RotationArgument
                                         .getRotation(context, "rotation")
                                         .getRotation(context.getSource());
-                                    double width = DoubleArgumentType.getDouble(context, "width");
-                                    double height = DoubleArgumentType.getDouble(context, "height");
+                                    double width = DoubleArgument.getDouble(context, "width");
+                                    double height = DoubleArgument.getDouble(context, "height");
                                     CompoundTag nbt = CompoundTagArgument.getCompoundTag(context, "nbt");
                                     
                                     portal.setOriginPos(origin);

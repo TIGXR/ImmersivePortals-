@@ -1,18 +1,18 @@
 package qouteall.dimlib;
 
-import net.minecraft.server.permissions.Permissions;
 import com.google.gson.JsonElement;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.DimensionArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -36,16 +36,16 @@ public class DimsCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         LiteralArgumentBuilder<CommandSourceStack> builder = Commands
             .literal("dims")
-            .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER));
+            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS));
         
         builder.then(Commands
             .literal("clone_dimension")
             .then(Commands.argument("templateDimension", DimensionArgument.dimension())
-                .then(Commands.argument("newDimensionID", StringArgumentType.string())
+                .then(Commands.argument("newDimensionID", StringArgument.string())
                     .executes(context -> {
                         ServerLevel templateDimension =
                             DimensionArgument.getDimension(context, "templateDimension");
-                        String newDimensionId = StringArgumentType.getString(context, "newDimensionID");
+                        String newDimensionId = StringArgument.getString(context, "newDimensionID");
                         
                         Identifier newDimId = parseDimensionId(context, newDimensionId);
                         
@@ -70,7 +70,7 @@ public class DimsCommand {
         // to make q_misc_util be able to work server-only
         // we cannot use custom command argument type
         RequiredArgumentBuilder<CommandSourceStack, String> addDimensionCommandNode =
-            Commands.argument("newDimensionId", StringArgumentType.string());
+            Commands.argument("newDimensionId", StringArgument.string());
         
         for (var e : DimensionTemplate.DIMENSION_TEMPLATES.entrySet()) {
             String dimTemplateId = e.getKey();
@@ -203,7 +203,7 @@ public class DimsCommand {
     private static int runAddDimension(
         CommandContext<CommandSourceStack> context, DimensionTemplate template
     ) {
-        String newDimensionId = StringArgumentType.getString(
+        String newDimensionId = StringArgument.getString(
             context, "newDimensionId"
         );
         
