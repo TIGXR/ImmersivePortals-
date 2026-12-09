@@ -406,6 +406,95 @@ class PortalViewIrisLifecycleTest {
     }
 
     @Test
+    void fairSubtreeBudgetGrantsFullTenViewsToSinglePortalAndPreventsStarvationAcrossMultiplePortals() {
+        // Single visible top-level portal (e.g. facing mirror tunnel): gets full 10-view depth-10 budget
+        assertEquals(10, PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, 0, 1));
+
+        // 2 side-by-side portals: portal 0 capped at 5 (1 self + 4 nested), leaving 5 full slots for portal 1
+        assertEquals(5, PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, 0, 2));
+        assertEquals(10, PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, 5, 1));
+        // If portal 0 is shallow (uses only 2), portal 1 inherits the remaining 8 slots up to 10
+        assertEquals(10, PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, 2, 1));
+
+        // 3 side-by-side portals: 4 + 3 + 3 = 10 (every portal gets top-level + depth-2+ nested views)
+        int cap3_0 = PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, 0, 3);
+        assertEquals(4, cap3_0);
+        int cap3_1 = PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, cap3_0, 2);
+        assertEquals(7, cap3_1);
+        int cap3_2 = PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, cap3_1, 1);
+        assertEquals(10, cap3_2);
+
+        // 4 side-by-side portals: 3 + 3 + 2 + 2 = 10 (all 4 get top-level + at least 1-2 nested views)
+        int cap4_0 = PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, 0, 4);
+        assertEquals(3, cap4_0);
+        int cap4_1 = PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, cap4_0, 3);
+        assertEquals(6, cap4_1);
+        int cap4_2 = PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, cap4_1, 2);
+        assertEquals(8, cap4_2);
+        int cap4_3 = PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, cap4_2, 1);
+        assertEquals(10, cap4_3);
+
+        // Default (enableNestedShaderPortals = false, total = 2) and reduced (total = 1) stay unchanged
+        assertEquals(1, PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(2, 0, 2));
+        assertEquals(2, PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(2, 1, 1));
+        assertEquals(1, PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(1, 0, 1));
+        assertEquals(10, PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(10, 10, 1));
+    }
+
+    @Test
+    void cutoffDepthCollectsOpaquePlaceholderPanesWithoutHollowFrames() {
+        // maxPortalLayer == 0 disables portal rendering completely
+        assertFalse(PortalViewIrisPolicy.shouldCollectCutoffPlaceholderViews(0, 0, 0));
+        assertFalse(PortalViewIrisPolicy.shouldCollectCutoffPlaceholderViews(0, 1, 0));
+
+        // maxPortalLayer == 2: depth 1 still recurses (not at cutoff); depth 2+ collects opaque placeholders
+        assertFalse(PortalViewIrisPolicy.shouldCollectCutoffPlaceholderViews(2, 1, 2));
+        assertTrue(PortalViewIrisPolicy.shouldCollectCutoffPlaceholderViews(2, 2, 2));
+        assertTrue(PortalViewIrisPolicy.shouldCollectCutoffPlaceholderViews(2, 3, 2));
+
+        // maxPortalLayer == 1 (or reduced mode maxViewDepth == 1): depth 1 collects depth-2 placeholders
+        assertTrue(PortalViewIrisPolicy.shouldCollectCutoffPlaceholderViews(1, 1, 1));
+        assertTrue(PortalViewIrisPolicy.shouldCollectCutoffPlaceholderViews(5, 1, 1));
+    }
+
+    @Test
+    void mainRendererRestorePolicyRestoresFogBeforeUpdateAndInvalidatesSharedSodiumTerrainGraph() throws Exception {
+        assertTrue(PortalViewIrisPolicy.shouldRestoreMainFogAfterViews(1, false, true));
+        assertTrue(PortalViewIrisPolicy.shouldRestoreMainFogAfterViews(0, true, true));
+        assertFalse(PortalViewIrisPolicy.shouldRestoreMainFogAfterViews(0, false, true));
+        assertFalse(PortalViewIrisPolicy.shouldRestoreMainFogAfterViews(3, true, false));
+
+        // Main renderer or any renderer reused across multiple cameras in a frame must invalidate Sodium cull cache
+        assertTrue(PortalViewIrisPolicy.shouldInvalidateSodiumTerrainGraph(true, false));
+        assertTrue(PortalViewIrisPolicy.shouldInvalidateSodiumTerrainGraph(false, true));
+        assertTrue(PortalViewIrisPolicy.shouldInvalidateSodiumTerrainGraph(true, true));
+        // Single-portal secondary dimension renderer stays fast without unnecessary cull-cache clears
+        assertFalse(PortalViewIrisPolicy.shouldInvalidateSodiumTerrainGraph(false, false));
+
+        // SodiumCompat.invalidateTerrainGraph must be a safe no-op for null or non-Sodium objects
+        qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumCompat.invalidateTerrainGraph(null);
+        qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumCompat.invalidateTerrainGraph(new Object());
+
+        // When Sodium is on the test classpath (Fabric/NeoForge), verify the exact reflective targets exist
+        try {
+            Class<?> extClass = Class.forName("net.caffeinemc.mods.sodium.client.world.LevelRendererExtension");
+            assertNotNull(extClass.getMethod("sodium$getWorldRenderer"));
+            Class<?> swrClass = Class.forName("net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer");
+            assertNotNull(swrClass.getMethod("scheduleTerrainUpdate"));
+            java.lang.reflect.Field rsmField = swrClass.getDeclaredField("renderSectionManager");
+            Class<?> rsmClass = rsmField.getType();
+            assertNotNull(rsmClass.getDeclaredMethod("consumeCullTaskResults", boolean.class));
+            assertNotNull(rsmClass.getDeclaredField("cullResults"));
+            assertNotNull(rsmClass.getMethod("markGraphDirty"));
+            assertNotNull(rsmClass.getMethod("notifyChangedCamera"));
+            assertNotNull(rsmClass.getDeclaredMethod("invalidateRenderLists"));
+        }
+        catch (ClassNotFoundException ignored) {
+            // Forge 26.1 does not bundle Sodium on the test classpath
+        }
+    }
+
+    @Test
     void dimensionPoolInFlightSlotsCannotBeReusedOrEvictedUntilReleased() {
         DimensionPipelinePool<String, String> pool = new DimensionPipelinePool<>(2);
         long t0 = 1_000_000_000_000L;
@@ -488,6 +577,9 @@ class PortalViewIrisLifecycleTest {
         boolean callsTotalLiveShaderViews = false;
         boolean callsCanRenderLiveNested = false;
         boolean callsSubtreeBudget = false;
+        boolean callsCutoffPlaceholders = false;
+        boolean callsInvalidateSodiumPolicy = false;
+        boolean callsSodiumInvalidateGraph = false;
         boolean readsEnableNestedShaderPortals = false;
         boolean callsPinTarget = false;
         boolean callsUnpinTarget = false;
@@ -583,9 +675,19 @@ class PortalViewIrisLifecycleTest {
                         else if ("canRenderLiveNestedIrisView".equals(mi.name)) {
                             callsCanRenderLiveNested = true;
                         }
-                        else if ("computeAvailableLiveShaderBudgetForSubtree".equals(mi.name)) {
+                        else if ("computeFairSubtreeLiveShaderCap".equals(mi.name)) {
                             callsSubtreeBudget = true;
                         }
+                        else if ("shouldCollectCutoffPlaceholderViews".equals(mi.name)) {
+                            callsCutoffPlaceholders = true;
+                        }
+                        else if ("shouldInvalidateSodiumTerrainGraph".equals(mi.name)) {
+                            callsInvalidateSodiumPolicy = true;
+                        }
+                    }
+                    if ("qouteall/imm_ptl/core/compat/sodium_compatibility/SodiumCompat".equals(mi.owner)
+                        && "invalidateTerrainGraph".equals(mi.name)) {
+                        callsSodiumInvalidateGraph = true;
                     }
                 }
             }
@@ -619,7 +721,44 @@ class PortalViewIrisLifecycleTest {
         assertTrue(callsMaxViewDepthInRenderLevelInto, "renderLevelInto must query VrCameraPolicy.getEffectiveMaxViewDepth for nested fallback collection");
         assertTrue(callsTotalLiveShaderViews, "PortalViewRenderer must query getEffectiveMaxTotalLiveShaderViews");
         assertTrue(callsCanRenderLiveNested, "PortalViewRenderer must check canRenderLiveNestedIrisView");
-        assertTrue(callsSubtreeBudget, "PortalViewRenderer must reserve top-level shader budget via computeAvailableLiveShaderBudgetForSubtree");
+        assertTrue(callsSubtreeBudget, "PortalViewRenderer must allocate fair per-subtree shader budget via computeFairSubtreeLiveShaderCap");
+        assertTrue(callsCutoffPlaceholders, "PortalViewRenderer must collect cutoff opaque placeholder panes via shouldCollectCutoffPlaceholderViews");
+        assertTrue(callsInvalidateSodiumPolicy, "PortalViewRenderer must gate Sodium cull invalidation via shouldInvalidateSodiumTerrainGraph");
+        assertTrue(callsSodiumInvalidateGraph, "PortalViewRenderer must invalidate Sodium terrain graph via SodiumCompat.invalidateTerrainGraph");
+
+        // Bug 1 bytecode ordering contract: in onBeforeExtract finally, setupFog MUST execute BEFORE
+        // SodiumCompat.invalidateTerrainGraph and LevelRenderer.update(Camera) so Sodium reads restored main fog.
+        for (MethodNode m : node.methods) {
+            if ("onBeforeExtract".equals(m.name)) {
+                int setupFogIdx = -1;
+                int invalidateSodiumIdx = -1;
+                int levelUpdateIdx = -1;
+                int idx = 0;
+                for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext(), idx++) {
+                    if (insn instanceof MethodInsnNode mi) {
+                        if ("net/minecraft/client/renderer/fog/FogRenderer".equals(mi.owner)
+                            && "setupFog".equals(mi.name)) {
+                            setupFogIdx = idx;
+                        }
+                        else if ("qouteall/imm_ptl/core/compat/sodium_compatibility/SodiumCompat".equals(mi.owner)
+                            && "invalidateTerrainGraph".equals(mi.name)) {
+                            invalidateSodiumIdx = idx;
+                        }
+                        else if ("net/minecraft/client/renderer/LevelRenderer".equals(mi.owner)
+                            && "update".equals(mi.name)) {
+                            levelUpdateIdx = idx;
+                        }
+                    }
+                }
+                assertTrue(setupFogIdx >= 0, "onBeforeExtract must restore main fog via FogRenderer.setupFog");
+                assertTrue(invalidateSodiumIdx >= 0, "onBeforeExtract must call SodiumCompat.invalidateTerrainGraph");
+                assertTrue(levelUpdateIdx >= 0, "onBeforeExtract must call mc.levelRenderer.update(camera)");
+                assertTrue(
+                    setupFogIdx < invalidateSodiumIdx && invalidateSodiumIdx < levelUpdateIdx,
+                    "onBeforeExtract must restore main fog BEFORE invalidating Sodium and calling mc.levelRenderer.update(camera)"
+                );
+            }
+        }
         assertTrue(callsPinTarget, "PortalViewRenderer must pin live nested Iris targets via pinPortalViewTarget");
         assertTrue(callsUnpinTarget, "PortalViewRenderer must unpin nested Iris targets via unpinPortalViewTarget");
         assertTrue(liveShaderViewsWritesInInner >= 2, "renderPortalViewInner must both reserve and roll back liveShaderViewsThisFrame on null target");

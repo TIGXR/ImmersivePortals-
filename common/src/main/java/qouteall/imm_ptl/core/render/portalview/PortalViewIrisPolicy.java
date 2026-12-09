@@ -112,6 +112,33 @@ public final class PortalViewIrisPolicy {
     }
 
     /**
+     * Whether Sodium's {@code RenderSectionManager} async-cull tree cache must be drained and cleared
+     * before calling {@code LevelRenderer.update(camera)}. Required whenever a {@code LevelRenderer}
+     * is shared across distinct cameras in the same frame (either {@code mc.levelRenderer} rendered
+     * by a same-dimension/nested-return portal, or a secondary {@code LevelRenderer} already used by
+     * an earlier portal view this frame), while avoiding extra work on single-portal secondary worlds.
+     */
+    public static boolean shouldInvalidateSodiumTerrainGraph(
+        boolean isMainRenderer,
+        boolean rendererAlreadyUsedThisFrame
+    ) {
+        return isMainRenderer || rendererAlreadyUsedThisFrame;
+    }
+
+    /**
+     * Whether main-world fog must be restored before restoring main {@code LevelRenderer} culling so
+     * Sodium's {@code FogStorage.sodium$getFogParameters()} holds the main world's cull distance
+     * when {@code mc.levelRenderer.update(camera)} runs.
+     */
+    public static boolean shouldRestoreMainFogAfterViews(
+        int viewsRenderedThisFrame,
+        boolean touchedMainRenderer,
+        boolean hasMainLevel
+    ) {
+        return hasMainLevel && (viewsRenderedThisFrame > 0 || touchedMainRenderer);
+    }
+
+    /**
      * Immutable partition of visible portals (already sorted nearest-first) under an active Iris
      * shader pack: portals within {@code maxLiveShaderViews} render live through Iris camera
      * pipelines while every remaining visible portal stays in the frame's view list as an opaque
@@ -156,6 +183,20 @@ public final class PortalViewIrisPolicy {
         int maxViewDepth
     ) {
         return irisView && viewDepth < maxViewDepth;
+    }
+
+    /**
+     * Whether visible portals inside a destination view at the recursion depth cutoff
+     * ({@code viewDepth >= maxViewDepth}) should still be collected as zero-VRAM opaque placeholder
+     * panes ({@code target == null}) instead of leaving their obsidian frames hollow.
+     * Applies to both shaders-ON and shaders-OFF rendering whenever {@code maxPortalLayer > 0}.
+     */
+    public static boolean shouldCollectCutoffPlaceholderViews(
+        int maxPortalLayer,
+        int viewDepth,
+        int maxViewDepth
+    ) {
+        return maxPortalLayer > 0 && viewDepth >= maxViewDepth;
     }
 
     public static int getEffectiveMaxShaderViewDepth(
@@ -213,6 +254,35 @@ public final class PortalViewIrisPolicy {
         int reservedRemainingTopLevel
     ) {
         return Math.max(0, totalLiveShaderBudget - Math.max(0, reservedRemainingTopLevel));
+    }
+
+    /**
+     * Computes a fair cumulative live-shader-view cap for the current top-level portal's entire
+     * subtree so depth-first recursion inside portal #1 cannot starve portal #2..N's nested views:
+     * <ul>
+     *   <li>With {@code remainingTopLevelPortals == 1} (single visible portal, e.g. a mirror tunnel,
+     *       or the last remaining top-level portal), grants all remaining live shader budget up to
+     *       {@code totalLiveShaderBudget} (full depth 10 / 10 views).</li>
+     *   <li>With {@code remainingTopLevelPortals > 1}, caps this subtree to
+     *       {@code ceil(remainingBudget / remainingTopLevelPortals)} views, guaranteeing every
+     *       remaining top-level portal receives its fair share (including depth-2+ nested views) while
+     *       allowing unused budget from shallower earlier portals to roll forward automatically.</li>
+     * </ul>
+     */
+    public static int computeFairSubtreeLiveShaderCap(
+        int totalLiveShaderBudget,
+        int liveShaderViewsUsed,
+        int remainingTopLevelPortals
+    ) {
+        int clampedTotal = Math.max(0, totalLiveShaderBudget);
+        int used = Math.clamp(liveShaderViewsUsed, 0, clampedTotal);
+        int remainingBudget = clampedTotal - used;
+        if (remainingBudget <= 0) {
+            return used;
+        }
+        int remainingPortals = Math.max(1, remainingTopLevelPortals);
+        int fairShare = (remainingBudget + remainingPortals - 1) / remainingPortals;
+        return Math.min(clampedTotal, used + fairShare);
     }
 
     /**
