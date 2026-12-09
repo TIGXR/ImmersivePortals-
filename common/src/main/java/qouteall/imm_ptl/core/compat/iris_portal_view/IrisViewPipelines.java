@@ -345,7 +345,6 @@ public final class IrisViewPipelines {
             if (candidate != null
                 && !candidate.active
                 && !candidate.isInFlight()
-                && candidate.lastUsedFrame != currentFrame
                 && candidate.dimension.equals(dimension)
                 && candidate.target == target) {
                 chosen = candidate;

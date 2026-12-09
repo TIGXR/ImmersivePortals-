@@ -26,7 +26,7 @@ public final class PortalViewIrisPolicy {
      * Sized to keep 1 warm pipeline for every vanilla dimension (Overworld, Nether, End) plus headroom
      * for simultaneous multi-portal views and modded dimensions without thrashing.
      */
-    public static final int MAX_CACHED_PIPELINES = 6;
+    public static final int MAX_CACHED_PIPELINES = 10;
 
     /**
      * Idle timeout before <em>extra</em> simultaneous-view pipelines for a dimension (beyond the 1
@@ -42,11 +42,17 @@ public final class PortalViewIrisPolicy {
     /** Maximum pooled non-Iris portal TextureTargets retained across frames. */
     public static final int MAX_POOLED_TARGETS = 12;
 
+    /** Default top-level live Iris shader views per frame (when nested shader portals are OFF). */
+    public static final int DEFAULT_MAX_VIEWS_WITH_SHADERS = 2;
+
+    /** Top-level live Iris shader views per frame when {@code enableNestedShaderPortals} is enabled. */
+    public static final int NESTED_MAX_VIEWS_WITH_SHADERS = 4;
+
     /** Maximum live recursion depth when {@code enableNestedShaderPortals} is enabled. */
-    public static final int MAX_NESTED_SHADER_DEPTH = 3;
+    public static final int MAX_NESTED_SHADER_DEPTH = 10;
 
     /** Maximum total live Iris shader views per frame when {@code enableNestedShaderPortals} is enabled. */
-    public static final int MAX_LIVE_SHADER_VIEWS_WITH_NESTING = 4;
+    public static final int MAX_LIVE_SHADER_VIEWS_WITH_NESTING = 10;
 
     private PortalViewIrisPolicy() {}
 
@@ -165,7 +171,17 @@ public final class PortalViewIrisPolicy {
     }
 
     public static int getEffectiveMaxViewsWithShaders(boolean reduced) {
-        return reduced ? 1 : 2;
+        return getEffectiveMaxViewsWithShaders(reduced, false);
+    }
+
+    public static int getEffectiveMaxViewsWithShaders(
+        boolean reduced,
+        boolean enableNestedShaderPortals
+    ) {
+        if (reduced) {
+            return 1;
+        }
+        return enableNestedShaderPortals ? NESTED_MAX_VIEWS_WITH_SHADERS : DEFAULT_MAX_VIEWS_WITH_SHADERS;
     }
 
     public static int getEffectiveMaxTotalLiveShaderViews(
@@ -378,8 +394,10 @@ public final class PortalViewIrisPolicy {
          * Finds an existing warm slot for {@code dimension} that can serve {@code portalId} on
          * {@code currentFrame} without compiling a new pipeline:
          * <ol>
-         *   <li>Exact portal UUID match for {@code dimension} (not active, not already used this frame).</li>
-         *   <li>Least-recently-used idle slot for {@code dimension} (not active, not already used this frame).</li>
+         *   <li>Exact portal UUID match for {@code dimension} not active, not in-flight, and not yet used this frame.</li>
+         *   <li>Least-recently-used idle slot for {@code dimension} not active, not in-flight, and not yet used this frame.</li>
+         *   <li>Completed, unpinned same-frame slot ({@code !active && !isInFlight()}) for {@code dimension}
+         *       (e.g. a nested child already composited into its parent), reused with mandatory temporal reset.</li>
          * </ol>
          */
         public @Nullable Slot<P, T> findReusable(
@@ -390,29 +408,46 @@ public final class PortalViewIrisPolicy {
             if (dimension == null) {
                 return null;
             }
-            Slot<P, T> idleSameDim = null;
+            Slot<P, T> idlePriorFrameSameDim = null;
+            Slot<P, T> sameFrameExactMatch = null;
+            Slot<P, T> sameFrameSameDim = null;
             for (Slot<P, T> slot : slots) {
-                if (slot.active || slot.isInFlight() || slot.lastUsedFrame == currentFrame || !slot.dimension.equals(dimension)) {
+                if (slot.active || slot.isInFlight() || !slot.dimension.equals(dimension)) {
                     continue;
                 }
-                if (portalId != null && portalId.equals(slot.assignedPortalId)) {
-                    return slot;
+                if (slot.lastUsedFrame != currentFrame) {
+                    if (portalId != null && portalId.equals(slot.assignedPortalId)) {
+                        return slot;
+                    }
+                    if (idlePriorFrameSameDim == null) {
+                        // slots are ordered LRU -> MRU, so the first match is the least recently used idle slot
+                        idlePriorFrameSameDim = slot;
+                    }
                 }
-                if (idleSameDim == null) {
-                    // slots are ordered LRU -> MRU, so the first match is the least recently used idle slot
-                    idleSameDim = slot;
+                else {
+                    if (portalId != null && portalId.equals(slot.assignedPortalId) && sameFrameExactMatch == null) {
+                        sameFrameExactMatch = slot;
+                    }
+                    if (sameFrameSameDim == null) {
+                        sameFrameSameDim = slot;
+                    }
                 }
             }
-            return idleSameDim;
+            if (idlePriorFrameSameDim != null) {
+                return idlePriorFrameSameDim;
+            }
+            return sameFrameExactMatch != null ? sameFrameExactMatch : sameFrameSameDim;
         }
 
         /**
          * Assigns {@code slot} to {@code portalId} for {@code currentFrame}, moves it to MRU, and returns
-         * {@code true} if the slot was reassigned from a different portal UUID (so the caller can reset
-         * per-camera temporal history without recompiling shaders).
+         * {@code true} if the slot was reassigned from a different portal UUID or reused within the same
+         * frame (so the caller resets per-camera temporal history without recompiling shaders).
          */
         public boolean markUsed(Slot<P, T> slot, UUID portalId, long currentFrame, long nowNanos) {
-            boolean reassigned = slot.assignedPortalId != null && !slot.assignedPortalId.equals(portalId);
+            boolean sameFrameReuse = slot.lastUsedFrame == currentFrame;
+            boolean reassigned = sameFrameReuse
+                || (slot.assignedPortalId != null && !slot.assignedPortalId.equals(portalId));
             slot.assignedPortalId = portalId;
             slot.lastUsedFrame = currentFrame;
             slot.lastUsedNanos = nowNanos;

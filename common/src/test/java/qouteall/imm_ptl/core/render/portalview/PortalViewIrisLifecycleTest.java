@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PortalViewIrisLifecycleTest {
     @Test
     void irisPipelineLimitsAndTimeBasedIdleTimeoutAvoidRepeatRecompiles() {
-        assertEquals(6, PortalViewIrisPolicy.MAX_CACHED_PIPELINES);
+        assertEquals(10, PortalViewIrisPolicy.MAX_CACHED_PIPELINES);
         assertTrue(
             PortalViewIrisPolicy.IDLE_EXPIRY_NANOS >= TimeUnit.SECONDS.toNanos(60),
             "Idle timeout must be at least 60 seconds"
@@ -104,18 +104,81 @@ class PortalViewIrisLifecycleTest {
         Slot<String, String> hitB = pool.findReusable(faceB, "minecraft:the_nether", 3L);
         assertSame(nether0, hitB);
         assertTrue(pool.markUsed(hitB, faceB, 3L, t + 2), "Reassignment to a new portal UUID must trigger temporal reset");
+        // Top-level faceB target is pinned until onAfterMainLevelRender finishes compositing it
+        pool.markInFlight(nether0);
 
-        // Same Frame 3: second Nether portal faceC visible simultaneously -> nether-0 already used on frame 3!
+        // Same Frame 3: second Nether portal faceC visible simultaneously -> nether-0 is pinned in-flight!
         assertNull(pool.findReusable(faceC, "minecraft:the_nether", 3L));
         Slot<String, String> nether1 = new Slot<>("minecraft:the_nether", "pipe-n1", "target-n1", faceC, 3L, t + 3);
         pool.add(nether1);
+        pool.markInFlight(nether1);
         assertEquals(2, pool.countForDimension("minecraft:the_nether"));
+
+        // Frame 3 finishes drawing views -> unpin top-level slots
+        pool.releaseInFlight(nether0);
+        pool.releaseInFlight(nether1);
 
         // Frame 4: both faceB and faceC visible -> each keeps its own exact-UUID slot
         assertSame(nether0, pool.findReusable(faceB, "minecraft:the_nether", 4L));
         assertFalse(pool.markUsed(nether0, faceB, 4L, t + 4));
         assertSame(nether1, pool.findReusable(faceC, "minecraft:the_nether", 4L));
         assertFalse(pool.markUsed(nether1, faceC, 4L, t + 5));
+    }
+
+    @Test
+    void dimensionPoolReusesCompletedNestedSlotSameFrameWithTemporalResetWhileProtectingPinnedViews() {
+        DimensionPipelinePool<String, String> pool = new DimensionPipelinePool<>(10);
+        long t = 50_000_000_000L;
+        UUID portalA = UUID.randomUUID();
+        UUID portalB = UUID.randomUUID();
+        UUID nestedA1 = UUID.randomUUID();
+        UUID nestedB1 = UUID.randomUUID();
+
+        // Frame 5: portalA (Overworld -> Nether) renders nestedA1 (Nether -> Overworld) in ow0 and pins it
+        Slot<String, String> ow0 = new Slot<>("minecraft:overworld", "pipe-ow0", "target-ow0", nestedA1, 5L, t);
+        pool.add(ow0);
+        pool.markInFlight(ow0);
+
+        // While nestedA1 is still awaiting portalA's post-render drawViews, ow0 cannot be reused or evicted
+        assertNull(pool.findReusable(nestedB1, "minecraft:overworld", 5L));
+
+        // portalA finishes rendering into n0, composites nestedA1, unpins ow0, and pins top-level n0
+        Slot<String, String> n0 = new Slot<>("minecraft:the_nether", "pipe-n0", "target-n0", portalA, 5L, t + 1);
+        pool.add(n0);
+        pool.releaseInFlight(ow0);
+        pool.markInFlight(n0);
+
+        // Same Frame 5: portalB's nested child nestedB1 immediately reuses unpinned ow0 with mandatory temporal reset
+        Slot<String, String> reusedForB1 = pool.findReusable(nestedB1, "minecraft:overworld", 5L);
+        assertSame(ow0, reusedForB1);
+        assertTrue(
+            pool.markUsed(reusedForB1, nestedB1, 5L, t + 2),
+            "Same-frame reuse across portal UUIDs must trigger temporal reset"
+        );
+
+        // Even same-UUID reuse on the SAME frame MUST still return true to trigger temporal reset
+        assertSame(ow0, pool.findReusable(nestedB1, "minecraft:overworld", 5L));
+        assertTrue(
+            pool.markUsed(ow0, nestedB1, 5L, t + 3),
+            "Same-frame reuse with identical UUID must still trigger temporal reset"
+        );
+
+        // Top-level portalA's n0 remains strictly protected while pinned in-flight
+        assertNull(pool.findReusable(portalB, "minecraft:the_nether", 5L));
+
+        // When both a prior-frame idle slot and a same-frame unpinned slot exist, prior-frame slot is preferred
+        Slot<String, String> owPrior = new Slot<>("minecraft:overworld", "pipe-owPrior", "target-owPrior", nestedA1, 4L, t - 10);
+        pool.add(owPrior);
+        assertSame(
+            owPrior,
+            pool.findReusable(nestedA1, "minecraft:overworld", 5L),
+            "Prior-frame exact-UUID slot must be preferred over same-frame completed slot"
+        );
+        assertSame(
+            owPrior,
+            pool.findReusable(UUID.randomUUID(), "minecraft:overworld", 5L),
+            "Prior-frame idle slot must be preferred over same-frame completed slot"
+        );
     }
 
     @Test
@@ -278,42 +341,67 @@ class PortalViewIrisLifecycleTest {
 
     @Test
     void optInNestedShaderPortalsBoundDepthAndBudgetWithoutStarvingTopLevelPortals() {
-        assertEquals(3, PortalViewIrisPolicy.MAX_NESTED_SHADER_DEPTH);
-        assertEquals(4, PortalViewIrisPolicy.MAX_LIVE_SHADER_VIEWS_WITH_NESTING);
+        assertEquals(2, PortalViewIrisPolicy.DEFAULT_MAX_VIEWS_WITH_SHADERS);
+        assertEquals(4, PortalViewIrisPolicy.NESTED_MAX_VIEWS_WITH_SHADERS);
+        assertEquals(10, PortalViewIrisPolicy.MAX_NESTED_SHADER_DEPTH);
+        assertEquals(10, PortalViewIrisPolicy.MAX_LIVE_SHADER_VIEWS_WITH_NESTING);
 
-        // Depth scaling when opt-in is true vs false vs reduced
-        assertEquals(0, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 0, true));
-        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 1, true));
-        assertEquals(2, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 2, true));
-        assertEquals(3, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 3, true));
-        assertEquals(3, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 10, true));
-        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 10, false));
-        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(true, 10, true));
+        // Depth scaling when opt-in is true (0..10) vs false (1) vs reduced (1)
+        for (int layer = 0; layer <= 10; layer++) {
+            assertEquals(
+                layer,
+                PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, layer, true),
+                "Opt-in nested shader depth must track maxPortalLayer=" + layer
+            );
+            assertEquals(
+                Math.min(1, layer),
+                PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, layer, false),
+                "Default (opt-in OFF) shader depth must stay capped at 1"
+            );
+            assertEquals(
+                Math.min(1, layer),
+                PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(true, layer, true),
+                "Reduced mode shader depth must stay capped at 1 even when opted in"
+            );
+        }
+        assertEquals(10, PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(false, 15, true));
 
-        // Live shader view totals and top-level view caps
+        // Top-level shader view caps: 2 default, 4 opt-in, 1 reduced
         assertEquals(2, PortalViewIrisPolicy.getEffectiveMaxViewsWithShaders(false));
+        assertEquals(2, PortalViewIrisPolicy.getEffectiveMaxViewsWithShaders(false, false));
+        assertEquals(4, PortalViewIrisPolicy.getEffectiveMaxViewsWithShaders(false, true));
         assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxViewsWithShaders(true));
-        assertEquals(4, PortalViewIrisPolicy.getEffectiveMaxTotalLiveShaderViews(false, true));
+        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxViewsWithShaders(true, false));
+        assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxViewsWithShaders(true, true));
+
+        // Total live shader view caps: 2 default, 10 opt-in, 1 reduced
+        assertEquals(10, PortalViewIrisPolicy.getEffectiveMaxTotalLiveShaderViews(false, true));
         assertEquals(2, PortalViewIrisPolicy.getEffectiveMaxTotalLiveShaderViews(false, false));
         assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxTotalLiveShaderViews(true, true));
         assertEquals(1, PortalViewIrisPolicy.getEffectiveMaxTotalLiveShaderViews(true, false));
 
-        // Single top-level portal (0 remaining top-level reserved): full subtree budget = 4
-        int singlePortalSubtreeBudget = PortalViewIrisPolicy.computeAvailableLiveShaderBudgetForSubtree(4, 0);
-        assertEquals(4, singlePortalSubtreeBudget);
-        assertTrue(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 1, 3, 1, singlePortalSubtreeBudget));
-        assertTrue(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 2, 3, 3, singlePortalSubtreeBudget));
-        // Clean opaque pane fallback once depth (3) or live shader budget (4) is hit
-        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 3, 3, 2, singlePortalSubtreeBudget));
-        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 2, 3, 4, singlePortalSubtreeBudget));
-        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(false, true, 1, 3, 1, singlePortalSubtreeBudget));
+        // Single top-level portal (0 remaining top-level reserved): full subtree budget = 10
+        int singlePortalSubtreeBudget = PortalViewIrisPolicy.computeAvailableLiveShaderBudgetForSubtree(10, 0);
+        assertEquals(10, singlePortalSubtreeBudget);
+        assertTrue(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 1, 10, 1, singlePortalSubtreeBudget));
+        assertTrue(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 9, 10, 9, singlePortalSubtreeBudget));
+        // Clean opaque pane fallback once depth (10) or live shader budget (10) is hit
+        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 10, 10, 5, singlePortalSubtreeBudget));
+        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 2, 10, 10, singlePortalSubtreeBudget));
+        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(false, true, 1, 10, 1, singlePortalSubtreeBudget));
 
-        // Two top-level portals: portal 0 reserves 1 slot for portal 1, so portal 0's subtree budget = 3
-        // (leaving 1 slot guaranteed for top-level portal 1 without starvation)
-        int twoPortalFirstSubtreeBudget = PortalViewIrisPolicy.computeAvailableLiveShaderBudgetForSubtree(4, 1);
-        assertEquals(3, twoPortalFirstSubtreeBudget);
-        assertTrue(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 1, 3, 2, twoPortalFirstSubtreeBudget));
-        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 1, 3, 3, twoPortalFirstSubtreeBudget));
+        // Two side-by-side portals: portal 0 reserves 1 slot for portal 1 -> subtree budget = 9;
+        // after portal 0 + 3 nested views (4 used), portal 1 still has 6 live slots left for itself + its nested views
+        int twoPortalFirstSubtreeBudget = PortalViewIrisPolicy.computeAvailableLiveShaderBudgetForSubtree(10, 1);
+        assertEquals(9, twoPortalFirstSubtreeBudget);
+        assertTrue(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 1, 10, 8, twoPortalFirstSubtreeBudget));
+        assertFalse(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 1, 10, 9, twoPortalFirstSubtreeBudget));
+        int twoPortalSecondSubtreeBudget = PortalViewIrisPolicy.computeAvailableLiveShaderBudgetForSubtree(10, 0);
+        assertTrue(PortalViewIrisPolicy.canRenderLiveNestedIrisView(true, true, 1, 10, 5, twoPortalSecondSubtreeBudget));
+
+        // Four side-by-side portals all fit within NESTED_MAX_VIEWS_WITH_SHADERS; 5th falls back cleanly
+        assertFalse(PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(3, 4));
+        assertTrue(PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(4, 4));
         assertEquals(0, PortalViewIrisPolicy.computeAvailableLiveShaderBudgetForSubtree(1, 3));
     }
 
@@ -561,6 +649,33 @@ class PortalViewIrisLifecycleTest {
         assertTrue(restoreInRecover, "recoverFromFailedView must call restoreModelViewStack");
         assertTrue(restoreInOnBeforeExtract, "onBeforeExtract must call restoreModelViewStack on failure");
         assertTrue(restoreInRenderLevelInto, "renderLevelInto must call restoreModelViewStack when render fails");
+
+        // Top-level Iris pinning contract: renderPortalViewInner pins every live Iris view, and
+        // onAfterMainLevelRender + endFrame unpin persistent top-level views reliably.
+        boolean pinInInner = false;
+        boolean unpinInAfterMainLevel = false;
+        boolean unpinInEndFrame = false;
+        for (MethodNode m : node.methods) {
+            for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof MethodInsnNode mi) {
+                    if ("renderPortalViewInner".equals(m.name)
+                        && "pinPortalViewTarget".equals(mi.name)) {
+                        pinInInner = true;
+                    }
+                    if ("unpinPersistentViews".equals(mi.name)) {
+                        if ("onAfterMainLevelRender".equals(m.name)) {
+                            unpinInAfterMainLevel = true;
+                        }
+                        else if ("endFrame".equals(m.name)) {
+                            unpinInEndFrame = true;
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(pinInInner, "renderPortalViewInner must pin every committed Iris view target");
+        assertTrue(unpinInAfterMainLevel, "onAfterMainLevelRender must unpin top-level Iris views after compositing");
+        assertTrue(unpinInEndFrame, "endFrame must defensively unpin any remaining persistent Iris views");
     }
 
     @Test

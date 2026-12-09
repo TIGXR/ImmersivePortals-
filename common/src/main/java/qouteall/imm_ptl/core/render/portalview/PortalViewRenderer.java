@@ -219,6 +219,8 @@ public class PortalViewRenderer {
         public boolean persistentTarget = false;
         // first-time Iris pipeline compilation deferred for warmup frames so the placeholder appears first
         public boolean placeholderOnly = false;
+        // whether this view's persistent Iris target is currently pinned in-flight in DimensionPipelinePool
+        public boolean pinned = false;
 
         PortalView(Portal portal, TextureTarget target) {
             this.portal = portal;
@@ -415,8 +417,25 @@ public class PortalViewRenderer {
             }
         }
         finally {
+            unpinPersistentViews(views);
             if (currentProjection != null) {
                 RenderSystem.setProjectionMatrix(currentProjection, currentProjectionType);
+            }
+        }
+    }
+
+    private static void unpinPersistentViews(List<PortalView> list) {
+        if (list.isEmpty()) {
+            return;
+        }
+        qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.Invoker iris =
+            qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker;
+        for (PortalView view : list) {
+            if (view.persistentTarget && view.pinned) {
+                view.pinned = false;
+                if (view.target != null) {
+                    iris.unpinPortalViewTarget(view.target);
+                }
             }
         }
     }
@@ -700,7 +719,8 @@ public class PortalViewRenderer {
      */
     public static final class VrCameraPolicy {
         public static final int DEFAULT_MAX_VIEWS = 8;
-        public static final int DEFAULT_MAX_VIEWS_WITH_SHADERS = 2;
+        public static final int DEFAULT_MAX_VIEWS_WITH_SHADERS = PortalViewIrisPolicy.DEFAULT_MAX_VIEWS_WITH_SHADERS;
+        public static final int NESTED_MAX_VIEWS_WITH_SHADERS = PortalViewIrisPolicy.NESTED_MAX_VIEWS_WITH_SHADERS;
         public static final int DEFAULT_MAX_VIEW_DEPTH = 10;
         public static final int BASE_MAX_VIEWS_PER_FRAME = 10;
         public static final int MAX_VIEWS_PER_FRAME_SCALE_PER_LAYER = 4;
@@ -716,8 +736,14 @@ public class PortalViewRenderer {
         }
 
         public static int getEffectiveMaxViews(boolean shaderPackActive, boolean reduced) {
+            return getEffectiveMaxViews(shaderPackActive, reduced, false);
+        }
+
+        public static int getEffectiveMaxViews(
+            boolean shaderPackActive, boolean reduced, boolean enableNestedShaderPortals
+        ) {
             if (shaderPackActive) {
-                return reduced ? REDUCED_MAX_VIEWS_WITH_SHADERS : DEFAULT_MAX_VIEWS_WITH_SHADERS;
+                return PortalViewIrisPolicy.getEffectiveMaxViewsWithShaders(reduced, enableNestedShaderPortals);
             }
             return reduced ? REDUCED_MAX_VIEWS : DEFAULT_MAX_VIEWS;
         }
@@ -973,12 +999,14 @@ public class PortalViewRenderer {
     }
 
     private static void endFrame() {
+        unpinPersistentViews(views);
         for (PortalView view : views) {
             if (view.target != null && !view.persistentTarget) {
                 recycleTarget(view.target);
             }
         }
         views.clear();
+        unpinPersistentViews(nestedViewsOwned);
         for (PortalView view : nestedViewsOwned) {
             if (view.target != null && !view.persistentTarget) {
                 recycleTarget(view.target);
@@ -1152,7 +1180,9 @@ public class PortalViewRenderer {
                 return;
             }
             irisViewsThisFrame = true;
-            maxShaderViews = VrCameraPolicy.getEffectiveMaxViews(true, IPGlobal.reducedPortalRendering);
+            maxShaderViews = VrCameraPolicy.getEffectiveMaxViews(
+                true, IPGlobal.reducedPortalRendering, IPGlobal.enableNestedShaderPortals
+            );
             // Keep portals beyond maxShaderViews in `portals` so they are added as opaque placeholder/fallback
             // views (target == null) instead of being dropped and rendering hollow/invisible.
         }
@@ -1636,6 +1666,12 @@ public class PortalViewRenderer {
             // different flip than the target the pane is drawn into
             portalView.flipped = mirrored != parentFlipped;
             out.add(portalView);
+            if (irisView) {
+                // Pin every live Iris target (both top-level and nested) so DimensionPipelinePool protects it
+                // until its parent view (or onAfterMainLevelRender for top-level views) finishes compositing.
+                qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker.pinPortalViewTarget(target);
+                portalView.pinned = true;
+            }
             targetCommitted = true;
 
             if (DUMP_VIEWS) {
@@ -1739,7 +1775,6 @@ public class PortalViewRenderer {
                                 nested.add(deferred);
                                 continue;
                             }
-                            int nestedStartIndex = nested.size();
                             Runnable restoreIrisState = null;
                             try {
                                 restoreIrisState = iris.preserveCameraState();
@@ -1764,12 +1799,6 @@ public class PortalViewRenderer {
                                     catch (Throwable e) {
                                         LOGGER.error("Failed to restore the Iris state after a nested portal view", e);
                                     }
-                                }
-                            }
-                            for (int i = nestedStartIndex; i < nested.size(); i++) {
-                                PortalView added = nested.get(i);
-                                if (added.persistentTarget && added.target != null) {
-                                    iris.pinPortalViewTarget(added.target);
                                 }
                             }
                         }
@@ -2057,7 +2086,10 @@ public class PortalViewRenderer {
             for (PortalView v : nested) {
                 if (v.target != null) {
                     if (v.persistentTarget) {
-                        iris.unpinPortalViewTarget(v.target);
+                        if (v.pinned) {
+                            v.pinned = false;
+                            iris.unpinPortalViewTarget(v.target);
+                        }
                     }
                     else {
                         recycleTarget(v.target);
