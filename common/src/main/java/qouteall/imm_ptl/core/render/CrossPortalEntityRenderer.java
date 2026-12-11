@@ -30,6 +30,7 @@ import qouteall.imm_ptl.core.ducks.IEEntity;
 import qouteall.imm_ptl.core.ducks.IEEntityRenderState;
 import qouteall.imm_ptl.core.portal.Mirror;
 import qouteall.imm_ptl.core.portal.Portal;
+import qouteall.imm_ptl.core.render.portalview.PortalViewRenderer;
 import qouteall.q_misc_util.my_util.DQuaternion;
 
 import java.util.ArrayList;
@@ -55,8 +56,10 @@ import java.util.WeakHashMap;
  * part that is not through yet is behind the pane, which covers it.</li>
  * </ul>
  * The source entity is never modified, nothing is extracted twice in one view (one projection per entity per
- * extraction). Mirrors are skipped (not passable). Disabled with an active shader pack and by the config option
- * correctCrossPortalEntityRendering. Any error disables the feature for the session (logged once).
+ * extraction). Mirrors are skipped (not passable). Enabled both when shaders are off and when Iris shader portal
+ * views are active and supported (Iris G-buffer entity programs clip to the portal plane via
+ * {@code IrisPortalClipping}); disabled when Iris portal views fall back to placeholders or by the config option
+ * {@code correctCrossPortalEntityRendering}. Any error disables the feature for the session (logged once).
  * Known limit: the main view cannot clip, so the projection's part that is not through yet can be seen from behind
  * the frame (the same holds for the real entity's part that is already through).
  */
@@ -110,13 +113,39 @@ public class CrossPortalEntityRenderer {
         }
     }
 
+    /**
+     * Pure shader-gating decision for cross-portal entity projections: active whenever the feature is enabled
+     * and either shaders are off or Iris shader portal views are actively supported (clipping entity G-buffers
+     * to the portal plane instead of showing opaque placeholder panes).
+     */
+    public static boolean shouldEnableForShaderState(
+        boolean configEnabled,
+        boolean disabled,
+        boolean shadersActive,
+        boolean irisPortalViewsAvailable
+    ) {
+        if (disabled || !configEnabled) {
+            return false;
+        }
+        return !shadersActive || irisPortalViewsAvailable;
+    }
+
     private static boolean isEnabled() {
         if (disabled || !IPGlobal.correctCrossPortalEntityRendering) {
             return false;
         }
         try {
-            // shader packs: the views are clipped by the pack's programs, keep it simple and off
-            return !IrisInterface.invoker.isShaders();
+            IrisInterface.Invoker iris = IrisInterface.invoker;
+            boolean shadersActive = iris.isShaders();
+            boolean irisPortalViewsAvailable = shadersActive
+                && !PortalViewRenderer.isIrisFailed()
+                && iris.getPortalViewUnsupportedReason() == null;
+            return shouldEnableForShaderState(
+                IPGlobal.correctCrossPortalEntityRendering,
+                disabled,
+                shadersActive,
+                irisPortalViewsAvailable
+            );
         }
         catch (Throwable e) {
             return false;

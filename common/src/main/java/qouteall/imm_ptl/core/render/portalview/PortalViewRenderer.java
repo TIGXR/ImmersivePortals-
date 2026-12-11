@@ -348,6 +348,13 @@ public class PortalViewRenderer {
     // a failure disables the Iris views until Iris recreates its pipelines (shader reload, pack/dimension change)
     private static boolean irisFailed = false;
     private static int irisFailedGeneration = 0;
+
+    /**
+     * Whether Iris portal views failed for the active shader pipeline generation and fell back to placeholders.
+     */
+    public static boolean isIrisFailed() {
+        return irisFailed;
+    }
     private static int lastIrisPipelineGeneration = -1;
     private static boolean irisReleasePending = false;
 
