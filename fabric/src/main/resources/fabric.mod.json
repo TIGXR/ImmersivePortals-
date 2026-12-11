@@ -3,7 +3,7 @@
   "id": "immersive_portals",
   "provides": ["iportal", "imm_ptl_core", "immersive_portals_core"],
   "version": "${version}",
-  "name": "Immersive Portals",
+  "name": "Immersive Portals Continued",
   "description": "See through portals and travel between dimensions seamlessly. Continued Minecraft 26.4 port based on the work of qouteall and the iPortal team.",
   "authors": [
     "TIGXR Labs"

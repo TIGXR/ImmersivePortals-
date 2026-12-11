@@ -395,7 +395,10 @@ class PortalVrCameraTest {
     void reducedPortalRenderingCapsViewsAndDisablesNestedDepth() {
         // Normal mode
         assertEquals(8, VrCameraPolicy.getEffectiveMaxViews(false, false));
+        assertEquals(8, VrCameraPolicy.getEffectiveMaxViews(false, false, true));
         assertEquals(2, VrCameraPolicy.getEffectiveMaxViews(true, false));
+        assertEquals(2, VrCameraPolicy.getEffectiveMaxViews(true, false, false));
+        assertEquals(4, VrCameraPolicy.getEffectiveMaxViews(true, false, true));
         assertEquals(5, VrCameraPolicy.getEffectiveMaxViewDepth(false, 5));
         assertEquals(1, VrCameraPolicy.getEffectiveMaxViewDepth(false, 1));
         assertEquals(0, VrCameraPolicy.getEffectiveMaxViewDepth(false, 0));
@@ -404,7 +407,9 @@ class PortalVrCameraTest {
 
         // Reduced portal rendering mode: caps views to 2 (1 with shaders) and disables nested depth (maxDepth = 1)
         assertEquals(2, VrCameraPolicy.getEffectiveMaxViews(false, true));
+        assertEquals(2, VrCameraPolicy.getEffectiveMaxViews(false, true, true));
         assertEquals(1, VrCameraPolicy.getEffectiveMaxViews(true, true));
+        assertEquals(1, VrCameraPolicy.getEffectiveMaxViews(true, true, true));
         assertEquals(1, VrCameraPolicy.getEffectiveMaxViewDepth(true, 5));
         assertEquals(1, VrCameraPolicy.getEffectiveMaxViewDepth(true, 1));
         assertEquals(0, VrCameraPolicy.getEffectiveMaxViewDepth(true, 0));
