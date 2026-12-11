@@ -16,11 +16,15 @@ import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import qouteall.imm_ptl.core.IPGlobal;
+import qouteall.imm_ptl.core.platform_specific.IPConfig;
+import qouteall.imm_ptl.core.render.portalview.PortalViewIrisPolicy.TargetPool;
 import qouteall.imm_ptl.core.render.portalview.PortalViewRenderer.VrCameraPolicy;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PortalVrCameraTest {
@@ -389,19 +395,170 @@ class PortalVrCameraTest {
     void reducedPortalRenderingCapsViewsAndDisablesNestedDepth() {
         // Normal mode
         assertEquals(8, VrCameraPolicy.getEffectiveMaxViews(false, false));
+        assertEquals(8, VrCameraPolicy.getEffectiveMaxViews(false, false, true));
         assertEquals(2, VrCameraPolicy.getEffectiveMaxViews(true, false));
-        assertEquals(2, VrCameraPolicy.getEffectiveMaxViewDepth(false, 5));
+        assertEquals(2, VrCameraPolicy.getEffectiveMaxViews(true, false, false));
+        assertEquals(4, VrCameraPolicy.getEffectiveMaxViews(true, false, true));
+        assertEquals(5, VrCameraPolicy.getEffectiveMaxViewDepth(false, 5));
         assertEquals(1, VrCameraPolicy.getEffectiveMaxViewDepth(false, 1));
         assertEquals(0, VrCameraPolicy.getEffectiveMaxViewDepth(false, 0));
-        assertEquals(10, VrCameraPolicy.getEffectiveMaxViewsPerFrame(false));
+        assertEquals(40, VrCameraPolicy.getEffectiveMaxViewsPerFrame(false));
+        assertEquals(10, VrCameraPolicy.getEffectiveMaxViewsPerFrame(false, 2));
 
         // Reduced portal rendering mode: caps views to 2 (1 with shaders) and disables nested depth (maxDepth = 1)
         assertEquals(2, VrCameraPolicy.getEffectiveMaxViews(false, true));
+        assertEquals(2, VrCameraPolicy.getEffectiveMaxViews(false, true, true));
         assertEquals(1, VrCameraPolicy.getEffectiveMaxViews(true, true));
+        assertEquals(1, VrCameraPolicy.getEffectiveMaxViews(true, true, true));
         assertEquals(1, VrCameraPolicy.getEffectiveMaxViewDepth(true, 5));
         assertEquals(1, VrCameraPolicy.getEffectiveMaxViewDepth(true, 1));
         assertEquals(0, VrCameraPolicy.getEffectiveMaxViewDepth(true, 0));
         assertEquals(2, VrCameraPolicy.getEffectiveMaxViewsPerFrame(true));
+        assertEquals(2, VrCameraPolicy.getEffectiveMaxViewsPerFrame(true, 10));
+    }
+
+    @Test
+    void defaultPortalLayerIsTwoAndVrCameraPolicyScalesDepthAndBudgetToTen() {
+        assertEquals(2, IPGlobal.maxPortalLayer);
+        assertEquals(2, new IPConfig().maxPortalLayer);
+        assertEquals(10, VrCameraPolicy.DEFAULT_MAX_VIEW_DEPTH);
+        assertEquals(1, VrCameraPolicy.REDUCED_MAX_VIEW_DEPTH);
+        assertEquals(2, VrCameraPolicy.REDUCED_MAX_VIEWS_PER_FRAME);
+
+        for (int layer = 0; layer <= 10; layer++) {
+            assertEquals(
+                layer,
+                VrCameraPolicy.getEffectiveMaxViewDepth(false, layer),
+                "Normal mode must allow full recursion depth for maxPortalLayer=" + layer
+            );
+            assertEquals(
+                Math.min(1, layer),
+                VrCameraPolicy.getEffectiveMaxViewDepth(true, layer),
+                "Reduced mode must cap recursion depth at 1 for maxPortalLayer=" + layer
+            );
+            assertEquals(
+                2,
+                VrCameraPolicy.getEffectiveMaxViewsPerFrame(true, layer),
+                "Reduced mode per-frame view cap must remain 2 for maxPortalLayer=" + layer
+            );
+        }
+
+        // Above 10 clamps cleanly to DEFAULT_MAX_VIEW_DEPTH (10)
+        assertEquals(10, VrCameraPolicy.getEffectiveMaxViewDepth(false, 15));
+
+        // Non-reduced view budget scaling: 0 at layer 0, 10 at depth 1-2, scaling 4x per layer up to 40 at depth 10
+        assertEquals(0, VrCameraPolicy.getEffectiveMaxViewsPerFrame(false, 0));
+        assertEquals(10, VrCameraPolicy.getEffectiveMaxViewsPerFrame(false, 1));
+        assertEquals(10, VrCameraPolicy.getEffectiveMaxViewsPerFrame(false, 2));
+        assertEquals(12, VrCameraPolicy.getEffectiveMaxViewsPerFrame(false, 3));
+        assertEquals(20, VrCameraPolicy.getEffectiveMaxViewsPerFrame(false, 5));
+        assertEquals(40, VrCameraPolicy.getEffectiveMaxViewsPerFrame(false, 10));
+        assertEquals(40, VrCameraPolicy.getEffectiveMaxViewsPerFrame(false, 15));
+    }
+
+    @Test
+    void targetPoolRecyclesDepthTenTreeWithBoundedAllocationsAndDeferredDisposal() {
+        final class FakeTarget {
+            final int width;
+            final int height;
+            boolean destroyed;
+
+            FakeTarget(int width, int height) {
+                this.width = width;
+                this.height = height;
+            }
+        }
+
+        TargetPool<FakeTarget> pool = new TargetPool<>(12);
+        int[] totalAllocations = {0};
+        int[] liveInFlight = {0};
+        int[] peakLive = {0};
+        int[] totalViewsRendered = {0};
+
+        // Simulate a depth-10 recursive tree (2 children at depths 0..1, 1 child at depths 2..9)
+        // where each parent composites its children and immediately recycles their targets in finally.
+        class Simulator {
+            void renderNode(int depth, boolean throwMidComposite) {
+                totalViewsRendered[0]++;
+                List<FakeTarget> children = new ArrayList<>();
+                try {
+                    if (depth < 10) {
+                        int branches = depth <= 1 ? 2 : 1;
+                        for (int b = 0; b < branches; b++) {
+                            renderNode(depth + 1, false);
+                            FakeTarget childTarget = pool.acquire(1920, 1080);
+                            if (childTarget == null) {
+                                childTarget = new FakeTarget(1920, 1080);
+                                totalAllocations[0]++;
+                            }
+                            liveInFlight[0]++;
+                            peakLive[0] = Math.max(peakLive[0], liveInFlight[0]);
+                            children.add(childTarget);
+                        }
+                    }
+                    if (throwMidComposite) {
+                        throw new IllegalStateException("simulated render failure");
+                    }
+                }
+                finally {
+                    for (FakeTarget child : children) {
+                        assertTrue(pool.recycle(child, child.width, child.height), "First recycle must succeed");
+                        assertFalse(pool.recycle(child, child.width, child.height), "Double-push must be rejected");
+                        liveInFlight[0]--;
+                    }
+                }
+            }
+        }
+
+        Simulator sim = new Simulator();
+        sim.renderNode(0, false);
+        assertEquals(0, liveInFlight[0]);
+        assertTrue(totalViewsRendered[0] > 20, "Simulated branching tree should render > 20 views");
+        // At any moment, only the active ancestor chain (<= depth + 1 = 11) + 1 sibling target can be live
+        assertTrue(
+            peakLive[0] <= 12 && totalAllocations[0] <= 12,
+            "Immediate child recycling must bound allocations to O(depth + 1), allocated=" + totalAllocations[0]
+        );
+        assertEquals(totalAllocations[0], pool.size());
+
+        // Exception path: must recycle acquired children without leaking or double-pushing
+        int sizeBeforeException = pool.size();
+        try {
+            sim.renderNode(0, true);
+        }
+        catch (IllegalStateException expected) {
+            // expected
+        }
+        assertEquals(0, liveInFlight[0]);
+        assertEquals(sizeBeforeException, pool.size(), "Exception path must neither leak nor duplicate pooled targets");
+
+        // Mismatched-size targets must NOT be destroyed mid-frame when acquire(newW, newH) misses
+        assertNull(pool.acquire(2560, 1440));
+        assertEquals(sizeBeforeException, pool.size(), "Mid-frame resolution miss must preserve old targets for deferred disposal");
+
+        // Frame boundary trimAndCollectDisposals(2560, 1440) drains all mismatched 1920x1080 targets
+        List<FakeTarget> mismatchedDisposals = pool.trimAndCollectDisposals(2560, 1440);
+        assertEquals(sizeBeforeException, mismatchedDisposals.size());
+        assertTrue(pool.isEmpty());
+        for (FakeTarget t : mismatchedDisposals) {
+            t.destroyed = true;
+        }
+
+        // Retention cap shrink: recycle 15 matching targets, verify trimAndCollectDisposals caps at 12 and collects 3
+        TargetPool<FakeTarget> cappedPool = new TargetPool<>(12);
+        List<FakeTarget> fifteen = new ArrayList<>();
+        for (int i = 0; i < 15; i++) {
+            FakeTarget t = new FakeTarget(1280, 720);
+            fifteen.add(t);
+            assertTrue(cappedPool.recycle(t, t.width, t.height));
+        }
+        assertEquals(15, cappedPool.size());
+        List<FakeTarget> excessDisposals = cappedPool.trimAndCollectDisposals(1280, 720);
+        assertEquals(3, excessDisposals.size());
+        assertEquals(12, cappedPool.size());
+        for (FakeTarget t : excessDisposals) {
+            assertFalse(cappedPool.contains(t));
+        }
     }
 
     private static Matrix4f buildAsymmetricReversedZProjection(

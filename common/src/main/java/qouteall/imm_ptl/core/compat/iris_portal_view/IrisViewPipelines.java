@@ -83,6 +83,7 @@ public final class IrisViewPipelines {
     private static @Nullable TextureTarget pendingNewTarget;
     private static @Nullable NamespacedId lastMainPreparedDimension;
     private static int generation = 0;
+    private static boolean didCompileNewPipeline = false;
 
     // Cached reflective accessors for resetting per-camera temporal buffers on slot reassignment
     // (resolved once on first reassignment; fail-soft if Iris internals change).
@@ -233,7 +234,12 @@ public final class IrisViewPipelines {
      */
     public static void onFrameStart(long currentFrame) {
         pendingSlot = null;
-        if (active != null || POOL.isEmpty()) {
+        didCompileNewPipeline = false;
+        if (active != null) {
+            return;
+        }
+        POOL.clearAllInFlight();
+        if (POOL.isEmpty()) {
             return;
         }
         List<Slot<IrisRenderingPipeline, TextureTarget>> expired =
@@ -241,6 +247,32 @@ public final class IrisViewPipelines {
         for (Slot<IrisRenderingPipeline, TextureTarget> slot : expired) {
             destroySlotQuietly(slot);
         }
+    }
+
+    public static void pinTarget(@Nullable TextureTarget target) {
+        if (target == null) {
+            return;
+        }
+        Slot<IrisRenderingPipeline, TextureTarget> slot = POOL.findSlotByTarget(target);
+        if (slot != null) {
+            POOL.markInFlight(slot);
+        }
+    }
+
+    public static void unpinTarget(@Nullable TextureTarget target) {
+        if (target == null) {
+            return;
+        }
+        Slot<IrisRenderingPipeline, TextureTarget> slot = POOL.findSlotByTarget(target);
+        if (slot != null) {
+            POOL.releaseInFlight(slot);
+        }
+    }
+
+    public static boolean consumeDidCompileNewPipeline() {
+        boolean result = didCompileNewPipeline;
+        didCompileNewPipeline = false;
+        return result;
     }
 
     /**
@@ -269,11 +301,15 @@ public final class IrisViewPipelines {
     }
 
     private static TextureTarget ensureSizedTarget(@Nullable TextureTarget existing, int width, int height) {
-        if (existing != null && existing.width == width && existing.height == height) {
-            return existing;
-        }
         if (existing != null) {
-            existing.destroyBuffers();
+            if (existing.width != width || existing.height != height) {
+                // Resize in-place so Iris' MixinRenderTarget increments depthBufferVersion on this
+                // TextureTarget and RenderTargets.resizeIfNeeded(...) updates currentDepthTexture.
+                // Destroying and constructing a fresh TextureTarget resets depthBufferVersion to 0,
+                // which leaves Iris sampling the old smaller depth texture after window resize.
+                existing.resize(width, height);
+            }
+            return existing;
         }
         return new TextureTarget("Portal view (Iris)", width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
     }
@@ -287,6 +323,7 @@ public final class IrisViewPipelines {
      * @return the restoration, to run in finally
      */
     public static Runnable begin(UUID id, TextureTarget target, long currentFrame) {
+        didCompileNewPipeline = false;
         ShaderPack pack = Iris.getCurrentPack().orElse(null);
         if (pack == null) {
             pendingSlot = null;
@@ -308,7 +345,7 @@ public final class IrisViewPipelines {
 
             if (candidate != null
                 && !candidate.active
-                && candidate.lastUsedFrame != currentFrame
+                && !candidate.isInFlight()
                 && candidate.dimension.equals(dimension)
                 && candidate.target == target) {
                 chosen = candidate;
@@ -337,6 +374,7 @@ public final class IrisViewPipelines {
                 qouteall.imm_ptl.core.compat.voxy_compatibility.VoxyCompat.setCreatingIrisViewPipeline(true);
                 try {
                     pipeline = new IrisRenderingPipeline(pack.getProgramSet(dimension));
+                    didCompileNewPipeline = true;
                 }
                 finally {
                     qouteall.imm_ptl.core.compat.voxy_compatibility.VoxyCompat.setCreatingIrisViewPipeline(false);
@@ -483,10 +521,12 @@ public final class IrisViewPipelines {
     /** Releases all camera pipelines and paired targets. Never throws. */
     public static void clear() {
         pendingSlot = null;
+        didCompileNewPipeline = false;
         if (active != null) {
             LOGGER.error("Iris pipelines destroyed while a portal view renders; camera pipelines kept until the next cleanup");
             return;
         }
+        POOL.clearAllInFlight();
         for (Slot<IrisRenderingPipeline, TextureTarget> slot : POOL.removeAllInactive()) {
             destroySlotQuietly(slot);
         }

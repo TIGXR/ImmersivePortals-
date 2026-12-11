@@ -224,6 +224,8 @@ public class PortalViewRenderer {
         public boolean persistentTarget = false;
         // first-time Iris pipeline compilation deferred for warmup frames so the placeholder appears first
         public boolean placeholderOnly = false;
+        // whether this view's persistent Iris target is currently pinned in-flight in DimensionPipelinePool
+        public boolean pinned = false;
 
         PortalView(Portal portal, TextureTarget target) {
             this.portal = portal;
@@ -318,6 +320,10 @@ public class PortalViewRenderer {
 
     private static boolean endPlaceholderBroken = false;
     private static String shaderFallbackLoggedReason = null;
+    private static boolean compiledNewIrisPipelineThisFrame = false;
+    private static int liveShaderViewsThisFrame = 0;
+    private static int lastFrameTargetWidth = 0;
+    private static int lastFrameTargetHeight = 0;
 
     // ---- active Iris shader pack (see IrisInterface, compat.iris_portal_view, PORTING.md section B) ----
     // With a pack, each view renders through a dimension-pooled Iris camera pipeline paired 1:1 with its
@@ -357,10 +363,11 @@ public class PortalViewRenderer {
     }
 
     private static void destroyPooledTargets() {
-        for (TextureTarget target : targetPool) {
+        for (TextureTarget target : targetPool.drainAll()) {
             target.destroyBuffers();
         }
-        targetPool.clear();
+        lastFrameTargetWidth = 0;
+        lastFrameTargetHeight = 0;
     }
 
     private static void logShaderFallback(String reason) {
@@ -418,8 +425,25 @@ public class PortalViewRenderer {
             }
         }
         finally {
+            unpinPersistentViews(views);
             if (currentProjection != null) {
                 RenderSystem.setProjectionMatrix(currentProjection, currentProjectionType);
+            }
+        }
+    }
+
+    private static void unpinPersistentViews(List<PortalView> list) {
+        if (list.isEmpty()) {
+            return;
+        }
+        qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.Invoker iris =
+            qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker;
+        for (PortalView view : list) {
+            if (view.persistentTarget && view.pinned) {
+                view.pinned = false;
+                if (view.target != null) {
+                    iris.unpinPortalViewTarget(view.target);
+                }
             }
         }
     }
@@ -676,7 +700,7 @@ public class PortalViewRenderer {
 
     // views rendered this frame (waiting to be drawn into the main target)
     private static final List<PortalView> views = new ArrayList<>();
-    private static final Deque<TextureTarget> targetPool = new ArrayDeque<>();
+    private static final PortalViewIrisPolicy.TargetPool<TextureTarget> targetPool = new PortalViewIrisPolicy.TargetPool<>();
     private static final List<GpuBuffer> buffersToClose = new ArrayList<>();
     private static GpuSampler sampler;
     private static GpuSampler linearSampler;
@@ -705,9 +729,13 @@ public class PortalViewRenderer {
      */
     public static final class VrCameraPolicy {
         public static final int DEFAULT_MAX_VIEWS = 8;
-        public static final int DEFAULT_MAX_VIEWS_WITH_SHADERS = 2;
-        public static final int DEFAULT_MAX_VIEW_DEPTH = 2;
-        public static final int DEFAULT_MAX_VIEWS_PER_FRAME = 10;
+        public static final int DEFAULT_MAX_VIEWS_WITH_SHADERS = PortalViewIrisPolicy.DEFAULT_MAX_VIEWS_WITH_SHADERS;
+        public static final int NESTED_MAX_VIEWS_WITH_SHADERS = PortalViewIrisPolicy.NESTED_MAX_VIEWS_WITH_SHADERS;
+        public static final int DEFAULT_MAX_VIEW_DEPTH = 10;
+        public static final int BASE_MAX_VIEWS_PER_FRAME = 10;
+        public static final int MAX_VIEWS_PER_FRAME_SCALE_PER_LAYER = 4;
+        public static final int DEFAULT_MAX_VIEWS_PER_FRAME =
+            DEFAULT_MAX_VIEW_DEPTH * MAX_VIEWS_PER_FRAME_SCALE_PER_LAYER;
 
         public static final int REDUCED_MAX_VIEWS = 2;
         public static final int REDUCED_MAX_VIEWS_WITH_SHADERS = 1;
@@ -718,8 +746,14 @@ public class PortalViewRenderer {
         }
 
         public static int getEffectiveMaxViews(boolean shaderPackActive, boolean reduced) {
+            return getEffectiveMaxViews(shaderPackActive, reduced, false);
+        }
+
+        public static int getEffectiveMaxViews(
+            boolean shaderPackActive, boolean reduced, boolean enableNestedShaderPortals
+        ) {
             if (shaderPackActive) {
-                return reduced ? REDUCED_MAX_VIEWS_WITH_SHADERS : DEFAULT_MAX_VIEWS_WITH_SHADERS;
+                return PortalViewIrisPolicy.getEffectiveMaxViewsWithShaders(reduced, enableNestedShaderPortals);
             }
             return reduced ? REDUCED_MAX_VIEWS : DEFAULT_MAX_VIEWS;
         }
@@ -734,6 +768,17 @@ public class PortalViewRenderer {
 
         public static int getEffectiveMaxViewsPerFrame(boolean reduced) {
             return reduced ? REDUCED_MAX_VIEWS_PER_FRAME : DEFAULT_MAX_VIEWS_PER_FRAME;
+        }
+
+        public static int getEffectiveMaxViewsPerFrame(boolean reduced, int maxPortalLayer) {
+            if (reduced) {
+                return REDUCED_MAX_VIEWS_PER_FRAME;
+            }
+            if (maxPortalLayer <= 0) {
+                return 0;
+            }
+            int layer = java.lang.Math.clamp(maxPortalLayer, 0, DEFAULT_MAX_VIEW_DEPTH);
+            return java.lang.Math.max(BASE_MAX_VIEWS_PER_FRAME, layer * MAX_VIEWS_PER_FRAME_SCALE_PER_LAYER);
         }
 
         /**
@@ -882,6 +927,24 @@ public class PortalViewRenderer {
     // (MixinLevelRenderer_Portal) switches to the oblique one for terrain, entities, clouds, ...
     private static GpuBufferSlice pendingObliqueSlice = null;
     private static Matrix4f pendingNormalProjection = null;
+    private static @org.jetbrains.annotations.Nullable Matrix4f savedModelViewBeforeViews = null;
+
+    /**
+     * Unwinds any leaked pushes on {@link RenderSystem#getModelViewStack()} after a failed portal view
+     * and restores the matrix captured before portal rendering began.
+     */
+    public static void restoreModelViewStack(
+        org.joml.Matrix4fStack stack,
+        @org.jetbrains.annotations.Nullable org.joml.Matrix4fc saved
+    ) {
+        if (stack == null) {
+            return;
+        }
+        stack.clear();
+        if (saved != null) {
+            stack.set(saved);
+        }
+    }
 
     public static GpuBufferSlice getPendingObliqueSlice() {
         return pendingObliqueSlice;
@@ -912,10 +975,7 @@ public class PortalViewRenderer {
         lightmaps.clear();
         lightmapStates.clear();
         lightmapFrame.clear();
-        for (TextureTarget target : targetPool) {
-            target.destroyBuffers();
-        }
-        targetPool.clear();
+        destroyPooledTargets();
         if (placeholderSampler != null) {
             placeholderSampler.close();
             placeholderSampler = null;
@@ -946,22 +1006,32 @@ public class PortalViewRenderer {
         mainLevelProjectionType = null;
         pendingObliqueSlice = null;
         pendingNormalProjection = null;
+        savedModelViewBeforeViews = null;
         lastIrisPipelineGeneration = -1;
+        compiledNewIrisPipelineThisFrame = false;
+        liveShaderViewsThisFrame = 0;
     }
 
     private static void endFrame() {
+        unpinPersistentViews(views);
         for (PortalView view : views) {
             if (view.target != null && !view.persistentTarget) {
-                targetPool.push(view.target);
+                recycleTarget(view.target);
             }
         }
         views.clear();
+        unpinPersistentViews(nestedViewsOwned);
         for (PortalView view : nestedViewsOwned) {
             if (view.target != null && !view.persistentTarget) {
-                targetPool.push(view.target);
+                recycleTarget(view.target);
             }
         }
         nestedViewsOwned.clear();
+        for (TextureTarget disposable : targetPool.trimAndCollectDisposals(lastFrameTargetWidth, lastFrameTargetHeight)) {
+            disposable.destroyBuffers();
+        }
+        lastFrameTargetWidth = 0;
+        lastFrameTargetHeight = 0;
         for (GpuBuffer buffer : buffersToClose) {
             buffer.close();
         }
@@ -969,14 +1039,19 @@ public class PortalViewRenderer {
     }
 
     private static TextureTarget acquireTarget(int width, int height) {
-        while (!targetPool.isEmpty()) {
-            TextureTarget target = targetPool.pop();
-            if (target.width == width && target.height == height) {
-                return target;
-            }
-            target.destroyBuffers();
+        lastFrameTargetWidth = width;
+        lastFrameTargetHeight = height;
+        TextureTarget pooled = targetPool.acquire(width, height);
+        if (pooled != null) {
+            return pooled;
         }
         return new TextureTarget("Portal view", width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+    }
+
+    private static void recycleTarget(@org.jetbrains.annotations.Nullable TextureTarget target) {
+        if (target != null) {
+            targetPool.recycle(target, target.width, target.height);
+        }
     }
 
     /**
@@ -990,6 +1065,8 @@ public class PortalViewRenderer {
         frameCounter++;
         viewsRenderedThisFrame = 0;
         viewDepth = 0;
+        compiledNewIrisPipelineThisFrame = false;
+        liveShaderViewsThisFrame = 0;
         drawListStack.clear();
         long nowNanos = System.nanoTime();
         frameDeltaSeconds = placeholderLastNanos == 0
@@ -1117,7 +1194,9 @@ public class PortalViewRenderer {
                 return;
             }
             irisViewsThisFrame = true;
-            maxShaderViews = VrCameraPolicy.getEffectiveMaxViews(true, IPGlobal.reducedPortalRendering);
+            maxShaderViews = VrCameraPolicy.getEffectiveMaxViews(
+                true, IPGlobal.reducedPortalRendering, IPGlobal.enableNestedShaderPortals
+            );
             // Keep portals beyond maxShaderViews in `portals` so they are added as opaque placeholder/fallback
             // views (target == null) instead of being dropped and rendering hollow/invisible.
         }
@@ -1128,14 +1207,24 @@ public class PortalViewRenderer {
         CameraRenderState savedMainCameraState = new CameraRenderState();
         VrCameraPolicy.copyCameraRenderState(mainCameraState, savedMainCameraState);
 
+        Matrix4f savedMainModelView = new Matrix4f(RenderSystem.getModelViewStack());
+        savedModelViewBeforeViews = savedMainModelView;
+        boolean anyViewFailed = false;
+        boolean viewsLoopCompleted = false;
         isRenderingViews = true;
         try {
             Profiler.get().push("imm_ptl_portal_views");
-            boolean compiledNewIrisPipelineThisFrame = false;
+            int totalLiveShaderBudget = irisViewsThisFrame
+                ? PortalViewIrisPolicy.getEffectiveMaxTotalLiveShaderViews(
+                    IPGlobal.reducedPortalRendering, IPGlobal.enableNestedShaderPortals
+                )
+                : Integer.MAX_VALUE;
             for (int portalIndex = 0; portalIndex < portals.size(); portalIndex++) {
                 Portal portal = portals.get(portalIndex);
                 if (irisViewsThisFrame
-                    && (irisFailed || PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(portalIndex, maxShaderViews))) {
+                    && (irisFailed
+                        || PortalViewIrisPolicy.shouldUseShaderFallbackForSlot(portalIndex, maxShaderViews)
+                        || liveShaderViewsThisFrame >= totalLiveShaderBudget)) {
                     // An earlier view failed OR this portal is beyond the simultaneous Iris shader view budget:
                     // keep it in `views` as an opaque placeholder/fallback pane (target == null) so it never looks hollow.
                     views.add(new PortalView(portal, null));
@@ -1161,6 +1250,15 @@ public class PortalViewRenderer {
                         continue;
                     }
                 }
+                int liveTopLevelCount = irisViewsThisFrame
+                    ? java.lang.Math.min(portals.size(), maxShaderViews)
+                    : 0;
+                int remainingTopLevelCount = java.lang.Math.max(1, liveTopLevelCount - portalIndex);
+                int subtreeLiveShaderCap = irisViewsThisFrame
+                    ? PortalViewIrisPolicy.computeFairSubtreeLiveShaderCap(
+                        totalLiveShaderBudget, liveShaderViewsThisFrame, remainingTopLevelCount
+                    )
+                    : Integer.MAX_VALUE;
                 // Iris' singleton scratch state (fog, captured matrices, shadow statics) is overwritten by the
                 // destination's extraction and render
                 Runnable restoreIrisState = null;
@@ -1168,14 +1266,19 @@ public class PortalViewRenderer {
                     if (irisViewsThisFrame) {
                         restoreIrisState = iris.preserveCameraState();
                     }
+                    int prevViewsSize = views.size();
                     renderPortalView(
-                        gameRenderer, deltaTracker, camera, savedMainCameraState, portal, null, null, false, views
+                        gameRenderer, deltaTracker, camera, savedMainCameraState, portal,
+                        null, null, false, views, subtreeLiveShaderCap
                     );
-                    if (irisViewsThisFrame && !hasCachedIrisPipeline) {
+                    if (irisViewsThisFrame
+                        && (iris.consumeDidCompileNewPipeline()
+                            || (!hasCachedIrisPipeline && views.size() > prevViewsSize))) {
                         compiledNewIrisPipelineThisFrame = true;
                     }
                 }
                 catch (Throwable e) {
+                    anyViewFailed = true;
                     recoverFromFailedView(gameRenderer);
                     if (irisViewsThisFrame) {
                         onIrisViewFailure(portal, e);
@@ -1197,8 +1300,13 @@ public class PortalViewRenderer {
                 }
             }
             Profiler.get().pop();
+            viewsLoopCompleted = true;
         }
         finally {
+            if (anyViewFailed || !viewsLoopCompleted) {
+                restoreModelViewStack(RenderSystem.getModelViewStack(), savedMainModelView);
+            }
+            savedModelViewBeforeViews = null;
             isRenderingViews = false;
             currentViewIsIris = false;
             activeTarget = null;
@@ -1213,14 +1321,11 @@ public class PortalViewRenderer {
                 gameRenderer.gameRenderState().levelRenderState.cameraRenderState
             );
             Minecraft mc = client();
-            if (PortalViewIrisPolicy.shouldRestoreMainRendererAfterViews(
-                touchedMainRendererThisFrame, mc.levelExtractor != null
+            // 1. Restore main-world fog FIRST so Sodium's FogStorage.sodium$getFogParameters() holds
+            //    the main dimension's cull distance before main LevelExtractor.extract(...) runs.
+            if (PortalViewIrisPolicy.shouldRestoreMainFogAfterViews(
+                viewsRenderedThisFrame, touchedMainRendererThisFrame, mc.level != null
             )) {
-                ((qouteall.imm_ptl.core.ducks.IELevelExtractorPortal) mc.levelExtractor)
-                    .ip_invalidateFrustumCache();
-            }
-            touchedMainRendererThisFrame = false;
-            if (viewsRenderedThisFrame > 0 && mc.level != null) {
                 try {
                     float worldPartialTicks = deltaTracker.getGameTimeDeltaPartialTick(false);
                     ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getFogRenderer().setupFog(
@@ -1235,6 +1340,17 @@ public class PortalViewRenderer {
                     LOGGER.error("Failed to restore main fog state after portal views", e);
                 }
             }
+            // 2. Invalidate main LevelExtractor frustum cache and Sodium's async-cull graph AFTER fog
+            //    and CameraRenderState are restored, so Sodium never reuses a nearby nested portal's SectionTree.
+            if (PortalViewIrisPolicy.shouldRestoreMainRendererAfterViews(
+                touchedMainRendererThisFrame, mc.levelExtractor != null
+            )) {
+                ((qouteall.imm_ptl.core.ducks.IELevelExtractorPortal) mc.levelExtractor)
+                    .ip_invalidateFrustumCache();
+                qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumCompat
+                    .invalidateTerrainGraph(mc.levelRenderer);
+            }
+            touchedMainRendererThisFrame = false;
         }
     }
 
@@ -1242,6 +1358,7 @@ public class PortalViewRenderer {
         activeTarget = null;
         activeLightmap = null;
         pendingObliqueSlice = null;
+        restoreModelViewStack(RenderSystem.getModelViewStack(), savedModelViewBeforeViews);
         qouteall.imm_ptl.core.compat.voxy_compatibility.VoxyCompat.clearCapturedIrisViewportIfActive();
         // the failed LevelRenderer.render left vanilla's shared feature frame open, which would crash the
         // next render ("PreparedFrame already in use"): release it
@@ -1328,14 +1445,15 @@ public class PortalViewRenderer {
         GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, CameraRenderState mainCameraState,
         Portal portal,
         @org.jetbrains.annotations.Nullable Matrix4f parentViewMatrix,
-        @org.jetbrains.annotations.Nullable Matrix4f parentProjection, boolean parentFlipped, List<PortalView> out
+        @org.jetbrains.annotations.Nullable Matrix4f parentProjection, boolean parentFlipped, List<PortalView> out,
+        int subtreeLiveShaderCap
     ) {
         viewDepth++;
         viewsRenderedThisFrame++;
         try {
             renderPortalViewInner(
                 gameRenderer, deltaTracker, camera, mainCameraState, portal,
-                parentViewMatrix, parentProjection, parentFlipped, out
+                parentViewMatrix, parentProjection, parentFlipped, out, subtreeLiveShaderCap
             );
         }
         finally {
@@ -1347,7 +1465,8 @@ public class PortalViewRenderer {
         GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, CameraRenderState mainCameraState,
         Portal portal,
         @org.jetbrains.annotations.Nullable Matrix4f parentViewMatrix,
-        @org.jetbrains.annotations.Nullable Matrix4f parentProjection, boolean parentFlipped, List<PortalView> out
+        @org.jetbrains.annotations.Nullable Matrix4f parentProjection, boolean parentFlipped, List<PortalView> out,
+        int subtreeLiveShaderCap
     ) {
         ClientLevel destWorld = ClientWorldLoader.getOptionalWorld(portal.getDestDim());
         if (destWorld == null) {
@@ -1363,29 +1482,17 @@ public class PortalViewRenderer {
         if (mainTarget == null || !PortalFrustumGuard.isValidViewport(mainTarget.width, mainTarget.height)) {
             return;
         }
-        // Iris camera pipelines are paired 1:1 with their persistent TextureTarget in IrisViewPipelines
-        TextureTarget target;
-        final boolean irisView;
-        if (irisViewsThisFrame) {
-            int scaledW = PortalViewIrisPolicy.scaledDimension(mainTarget.width, IPGlobal.shaderPortalResolutionScale);
-            int scaledH = PortalViewIrisPolicy.scaledDimension(mainTarget.height, IPGlobal.shaderPortalResolutionScale);
-            TextureTarget irisTarget = qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker
-                .acquirePortalViewTarget(portal.getUUID(), destWorld, scaledW, scaledH, frameCounter);
-            if (irisTarget != null) {
-                irisResourcesAllocated = true;
-                target = irisTarget;
-                irisView = true;
-            }
-            else {
-                target = acquireTarget(scaledW, scaledH);
-                irisView = false;
-            }
-        }
-        else {
-            target = acquireTarget(mainTarget.width, mainTarget.height);
-            irisView = false;
-        }
+        // Compute target dimensions before recursing into nested children; defer Iris target acquisition
+        // until after nested children finish so nested views never clobber pendingSlot / pendingNewTarget.
+        final boolean irisView = irisViewsThisFrame;
+        final int targetWidth = irisView
+            ? PortalViewIrisPolicy.scaledDimension(mainTarget.width, IPGlobal.shaderPortalResolutionScale)
+            : mainTarget.width;
+        final int targetHeight = irisView
+            ? PortalViewIrisPolicy.scaledDimension(mainTarget.height, IPGlobal.shaderPortalResolutionScale)
+            : mainTarget.height;
 
+        TextureTarget target = null;
         boolean targetCommitted = false;
         try {
             Vec3 cameraPos = parentViewMatrix != null ? camera.position() : mainCameraState.pos;
@@ -1428,19 +1535,20 @@ public class PortalViewRenderer {
                 // The main view multiplies hurt tilt, view bobbing and the portal/nausea spin into its projection. The pane is
                 // drawn in the main view, so the destination needs the same, or its content swims against the frame while walking.
                 // (In VR, Vivecraft cancels bobHurt/bobView on GameRenderer automatically.)
-                if (irisView) {
-                    // With shaders on, Iris moves bobbing/spin from the projection into the model-view
-                    // (MixinModelViewBobbing: modelView.mulLocal(bobStack)) so the pack sees a plain projection. Do the
-                    // same for the view: P * (S * V_B) is the same transformation as (P * S) * V_B.
-                    screenEffects = ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_applyScreenEffects(
-                        new Matrix4f(), mainCameraState, deltaTracker.getGameTimeDeltaPartialTick(false)
-                    );
-                }
-                else {
+                if (!irisView) {
                     projection.set(((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_applyScreenEffects(
                         projection, mainCameraState, deltaTracker.getGameTimeDeltaPartialTick(false)
                     ));
                 }
+            }
+            if (irisView) {
+                // With shaders on, Iris moves bobbing/spin from the projection into the model-view
+                // (MixinModelViewBobbing: modelView.mulLocal(bobStack)) so the pack sees a plain projection. Do the
+                // same for both top-level and nested Iris views: P * (S * V_B) == (P * S) * V_B, while keeping
+                // baseProjection and unrolledViewMatrix un-skewed for deeper nested children.
+                screenEffects = ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_applyScreenEffects(
+                    new Matrix4f(), mainCameraState, deltaTracker.getGameTimeDeltaPartialTick(false)
+                );
             }
             if (!PortalFrustumGuard.isFiniteMatrix(projection)
                 || (screenEffects != null && !PortalFrustumGuard.isInvertibleFiniteMatrix(screenEffects))) {
@@ -1528,6 +1636,13 @@ public class PortalViewRenderer {
 
             Quaternionf rotationB = ObliqueProjection.extractCameraRotation(viewB);
 
+            // Reserve 1 live shader view slot for this parent BEFORE recursing into nested children.
+            if (irisView) {
+                liveShaderViewsThisFrame++;
+            }
+
+            final TextureTarget[] renderedTarget = new TextureTarget[1];
+            final boolean[] deferredOut = new boolean[1];
             PortalRendering.pushPortalLayer(portal);
             try {
                 PortalRendering.onBeginPortalWorldRendering();
@@ -1536,10 +1651,11 @@ public class PortalViewRenderer {
                     IEPortalCamera portalCamera = (IEPortalCamera) camera;
                     portalCamera.ip_beginPortalOverride(destWorld, newCameraPos, rotationB, frustum, viewB);
                     try {
-                        renderLevelInto(
+                        renderedTarget[0] = renderLevelInto(
                             gameRenderer, deltaTracker, camera, mainCameraState, destWorld, destExtractor, destRenderer,
-                            target, viewB, renderView, obliqueProjection, frustum, newCameraPos,
-                            portal, baseProjection, mirrored, normalProjection, irisView, viewShaderClip
+                            targetWidth, targetHeight, viewB, renderView, obliqueProjection, frustum, newCameraPos,
+                            portal, baseProjection, mirrored, normalProjection, irisView, viewShaderClip,
+                            subtreeLiveShaderCap, deferredOut
                         );
                     }
                     finally {
@@ -1554,6 +1670,18 @@ public class PortalViewRenderer {
             finally {
                 PortalRendering.popPortalLayer();
             }
+            target = renderedTarget[0];
+            if (target == null) {
+                if (irisView) {
+                    liveShaderViewsThisFrame = java.lang.Math.max(0, liveShaderViewsThisFrame - 1);
+                    PortalView fallback = new PortalView(portal, null);
+                    if (deferredOut[0] && hasLoadingPlaceholder(portal)) {
+                        fallback.placeholderOnly = true;
+                    }
+                    out.add(fallback);
+                }
+                return;
+            }
 
             PortalView portalView = new PortalView(portal, target);
             portalView.persistentTarget = irisView;
@@ -1562,8 +1690,11 @@ public class PortalViewRenderer {
             // different flip than the target the pane is drawn into
             portalView.flipped = mirrored != parentFlipped;
             out.add(portalView);
-            if (out != views) {
-                nestedViewsOwned.add(portalView);
+            if (irisView) {
+                // Pin every live Iris target (both top-level and nested) so DimensionPipelinePool protects it
+                // until its parent view (or onAfterMainLevelRender for top-level views) finishes compositing.
+                qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker.pinPortalViewTarget(target);
+                portalView.pinned = true;
             }
             targetCommitted = true;
 
@@ -1591,262 +1722,406 @@ public class PortalViewRenderer {
             }
         }
         finally {
-            if (!targetCommitted && !irisView) {
-                targetPool.push(target);
+            if (!targetCommitted && !irisView && target != null) {
+                recycleTarget(target);
             }
         }
     }
 
-    private static void renderLevelInto(
+    private static @org.jetbrains.annotations.Nullable TextureTarget renderLevelInto(
         GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, CameraRenderState mainCameraState,
         ClientLevel destWorld,
-        LevelExtractor destExtractor, LevelRenderer destRenderer, TextureTarget target,
+        LevelExtractor destExtractor, LevelRenderer destRenderer, int targetWidth, int targetHeight,
         Matrix4f unrolledViewMatrix, Matrix4f viewMatrix, Matrix4f projectionMatrix, Frustum frustum, Vec3 cameraPos,
         Portal parentPortal, Matrix4f baseProjection, boolean flipped, Matrix4f normalProjection,
-        boolean irisView, @org.jetbrains.annotations.Nullable Vector4f shaderClip
+        boolean irisView, @org.jetbrains.annotations.Nullable Vector4f shaderClip, int subtreeLiveShaderCap,
+        boolean[] deferredOut
     ) {
         // Nested views first: every extraction/render overwrites the shared level render state, so everything seen
         // through this destination's own portals is rendered before this destination is extracted.
-        // With Iris shaders ON (irisView == true), we do not nest a second full Iris pipeline (single active
-        // pipeline + bounded VRAM), but we DO collect visible nested portals as opaque placeholder/fallback panes
-        // (target == null) so portal-inside-portal frames never appear empty/hollow.
         List<PortalView> nested = java.util.Collections.emptyList();
-        int maxViewDepth = VrCameraPolicy.getEffectiveMaxViewDepth(IPGlobal.reducedPortalRendering, IPGlobal.maxPortalLayer);
-        int maxViewsPerFrame = VrCameraPolicy.getEffectiveMaxViewsPerFrame(IPGlobal.reducedPortalRendering);
-        if (PortalViewIrisPolicy.shouldCollectNestedIrisFallbackViews(irisView, viewDepth, maxViewDepth)) {
-            List<Portal> nestedPortals = collectPortalsToRender(camera, cameraPos, destWorld, parentPortal);
-            if (!nestedPortals.isEmpty()) {
-                nested = new ArrayList<>(nestedPortals.size());
-                for (Portal nestedPortal : nestedPortals) {
-                    nested.add(new PortalView(nestedPortal, null));
-                }
-            }
-        }
-        else if (!irisView && viewDepth < maxViewDepth && viewsRenderedThisFrame < maxViewsPerFrame) {
-            List<Portal> nestedPortals = collectPortalsToRender(camera, cameraPos, destWorld, parentPortal);
-            if (!nestedPortals.isEmpty()) {
-                nested = new ArrayList<>();
-                for (Portal nestedPortal : nestedPortals) {
-                    if (viewsRenderedThisFrame >= maxViewsPerFrame) {
-                        break;
-                    }
-                    try {
-                        renderPortalView(
-                            gameRenderer, deltaTracker, camera, mainCameraState, nestedPortal,
-                            unrolledViewMatrix, baseProjection, flipped, nested
-                        );
-                    }
-                    catch (Throwable e) {
-                        LOGGER.error("Failed to render nested portal view {}", nestedPortal, e);
-                        recoverFromFailedView(gameRenderer);
-                    }
-                }
-            }
-        }
-        // the nested renders overwrote these
-        pendingNormalProjection = normalProjection;
-
-        float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
-
-        // Fill both the shared levelRenderState.cameraRenderState (read synchronously during render by
-        // submitFeatures / prepareChunkRenders / addCloudsPass) and a dedicated unshared snapshot passed
-        // to destRenderer.render(...). Vanilla's SectionOcclusionGraph.scheduleFullUpdate(CameraRenderState)
-        // reads cameraState.blockPos/pos/smartCull asynchronously on Util.backgroundExecutor(), so passing
-        // the shared singleton (or Camera's MutableBlockPos reference) would be overwritten by the next
-        // portal view or main GameRenderer.extract() before the background occlusion walk executes.
-        net.minecraft.core.BlockPos immutableBlockPos = net.minecraft.core.BlockPos.containing(cameraPos);
-        boolean cameraInSolidBlock = destWorld.getBlockState(immutableBlockPos).isSolidRender();
-        boolean smartCull = PortalFrustumGuard.shouldEnablePortalSmartCull(
-            viewDepth, PortalRendering.shouldEnableSodiumCaveCulling(), cameraInSolidBlock
-        );
-        net.minecraft.world.level.material.FogType fluidInCamera = camera.getFluidInCamera();
-        FogRenderer fogRenderer = ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getFogRenderer();
-        net.minecraft.client.renderer.fog.FogData fogData = fogRenderer.setupFog(
-            camera, client().options.getEffectiveRenderDistance(), deltaTracker, 0.0f, destWorld
-        );
-
-        CameraRenderState cameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
-        camera.extractRenderState(cameraState, deltaTracker);
-        // cave/occlusion culling assumes the camera is in open space. The virtual camera of a portal can be
-        // inside terrain relative to the destination, which culls the terrain wrongly (sky visible through ground)
-        cameraState.smartCull = smartCull;
-        cameraState.pos = cameraPos;
-        cameraState.blockPos = immutableBlockPos;
-        cameraState.viewRotationMatrix.set(viewMatrix);
-        cameraState.projectionMatrix.set(projectionMatrix);
-        cameraState.cullFrustum.set(frustum);
-        cameraState.fogType = fluidInCamera;
-        cameraState.fogData = fogData;
-
-        CameraRenderState viewCameraState = new CameraRenderState();
-        camera.extractRenderState(viewCameraState, deltaTracker);
-        viewCameraState.smartCull = smartCull;
-        viewCameraState.pos = cameraPos;
-        viewCameraState.blockPos = immutableBlockPos;
-        viewCameraState.viewRotationMatrix.set(viewMatrix);
-        viewCameraState.projectionMatrix.set(projectionMatrix);
-        viewCameraState.cullFrustum.set(frustum);
-        viewCameraState.fogType = fluidInCamera;
-        viewCameraState.fogData = fogData;
-
-        lastFogColor = cameraState.fogData.color.toString();
-        // the lightmap of the destination dimension: one Lightmap object per dimension, rendered once per frame
-        // (the camera already has the destination's environment attributes now)
-        net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> destDim = destWorld.dimension();
-        net.minecraft.client.renderer.Lightmap destLightmap =
-            lightmaps.computeIfAbsent(destDim, k -> new net.minecraft.client.renderer.Lightmap());
-        if (lightmapFrame.getOrDefault(destDim, -1L) != frameCounter) {
-            lightmapFrame.put(destDim, frameCounter);
-            ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_renderLightmap(
-                destLightmap,
-                lightmapStates.computeIfAbsent(destDim, k -> new net.minecraft.client.renderer.state.LightmapRenderState())
-            );
-        }
-        activeLightmap = destLightmap.getTextureView();
-        qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker
-            .syncExtractorBeforeExtract(destExtractor);
-        qouteall.imm_ptl.core.ducks.IELevelExtractorPortal extractorAccess =
-            (qouteall.imm_ptl.core.ducks.IELevelExtractorPortal) destExtractor;
-        extractorAccess.ip_invalidateFrustumCache();
-        destExtractor.extract(deltaTracker, camera, partialTick);
-
-        // Portal views must not consume/fire the player's spawn-chunk loading callback
-        gameRenderer.gameRenderState().levelRenderState.playerCompiledSectionCallback = null;
-
-        // the extraction may have updated the camera state
-        cameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
-        cameraState.viewRotationMatrix.set(viewMatrix);
-        cameraState.projectionMatrix.set(projectionMatrix);
-
-        // vanilla decides the dark lower sky disc by the PLAYER's eye height in the destination level
-        // (SkyRenderer.shouldRenderDarkDisc); use the virtual camera instead
-        net.minecraft.client.renderer.state.level.SkyRenderState skyState =
-            gameRenderer.gameRenderState().levelRenderState.skyRenderState;
-        skyState.shouldRenderDarkDisc =
-            cameraPos.y - destWorld.getLevelData().getHorizonHeight(destWorld) < 0.0;
-
-        // render
-        activeTarget = target;
-
-        if (destRenderer == client().levelRenderer) {
-            touchedMainRendererThisFrame = true;
-        }
-        // slot 0: normal projection (sky), slot 1: oblique projection (set by an extra frame pass after the sky)
-        qouteall.imm_ptl.core.ducks.IEGameRendererPortal portalAccess =
-            (qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer;
-        GpuBufferSlice normalSlice = portalAccess.ip_getPortalProjectionBuffer(new Matrix4f(pendingNormalProjection), 0);
-        pendingObliqueSlice = portalAccess.ip_getPortalProjectionBuffer(new Matrix4f(cameraState.projectionMatrix), 1);
-        com.mojang.blaze3d.ProjectionType projectionType =
-            qouteall.imm_ptl.core.render.TransformationManager.isIsometricView
-                ? com.mojang.blaze3d.ProjectionType.ORTHOGRAPHIC
-                : com.mojang.blaze3d.ProjectionType.PERSPECTIVE;
-        GpuBufferSlice savedProjectionSlice = RenderSystem.getProjectionMatrixBuffer();
-        com.mojang.blaze3d.ProjectionType savedProjectionType = RenderSystem.getProjectionType();
-        RenderSystem.setProjectionMatrix(normalSlice, projectionType);
-        // vanilla terrain.vsh positions sections relative to Globals.CameraBlockPos/CameraOffset, which still hold the
-        // previous frame's MAIN camera here (written in GameRenderer.render). Not needed with Sodium, harmless with it.
-        ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_updateGlobalSettingsForView(
-            deltaTracker, cameraPos, target.width, target.height
-        );
-
-        // own fog UBO per view (see fogRendererPool). fogRenderer.setupFog above must stay on the main FogRenderer:
-        // Sodium reads its fog parameters from there in LevelExtractor.extract
-        FogRenderer viewFogRenderer = acquireFogRenderer();
-        viewFogRenderer.updateBuffer(cameraState.fogData);
-        GpuBufferSlice terrainFog = viewFogRenderer.getBuffer(FogRenderer.FogMode.WORLD);
-
-        // Sodium draws terrain with its own captured projection (set in GameRenderer.renderLevel, i.e. the previous
-        // frame's main projection at this point): make it use the oblique projection of this view too
-        Matrix4f sodiumProjection = SodiumProjectionCompat.getCapturedProjection(gameRenderer);
-        Matrix4f savedSodiumProjection = sodiumProjection == null ? null : new Matrix4f(sodiumProjection);
-        if (sodiumProjection != null) {
-            sodiumProjection.set(cameraState.projectionMatrix);
-        }
-
-        renderersUsed.add(destRenderer);
-
-        boolean pushedNested = !irisView && !nested.isEmpty();
-        if (pushedNested) {
-            drawListStack.push(nested);
-        }
-
-        qouteall.imm_ptl.core.ducks.IELevelRendererPortal rendererAccess =
-            (qouteall.imm_ptl.core.ducks.IELevelRendererPortal) destRenderer;
-        net.minecraft.client.renderer.CloudRenderer originalClouds = rendererAccess.ip_getCloudRenderer();
-        rendererAccess.ip_setCloudRenderer(acquireCloudRenderer());
+        TextureTarget target = null;
+        boolean targetReturned = false;
         qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.Invoker iris =
             qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker;
-        Runnable endIrisView = null;
-        boolean prevCurrentViewIsIris = currentViewIsIris;
-        currentViewIsIris = irisView;
-        boolean irisEnded = false;
-        boolean renderedSuccessfully = false;
         try {
-            if (irisView) {
-                // Iris' LevelRenderer hook now gets this view's pooled camera pipeline (reused or created on first use)
-                endIrisView = iris.beginPortalView(parentPortal.getUUID(), target, frameCounter);
-                iris.setShaderClipping(shaderClip);
-            }
-            destRenderer.render(
-                ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getResourcePool(),
-                false, viewCameraState,
-                terrainFog, viewCameraState.fogData.color, true, false
+            int maxViewDepth = VrCameraPolicy.getEffectiveMaxViewDepth(IPGlobal.reducedPortalRendering, IPGlobal.maxPortalLayer);
+            int maxViewsPerFrame = VrCameraPolicy.getEffectiveMaxViewsPerFrame(IPGlobal.reducedPortalRendering, IPGlobal.maxPortalLayer);
+            boolean atDepthCutoff = PortalViewIrisPolicy.shouldCollectCutoffPlaceholderViews(
+                IPGlobal.maxPortalLayer, viewDepth, maxViewDepth
             );
-            renderedSuccessfully = true;
-            if (irisView) {
-                // End Iris' portal pipeline BEFORE drawing nested fallback panes so our vanilla placeholder
-                // RenderPass draws cleanly onto `target` after Iris' finalizeLevelRendering() composite/final
-                // pass (which wrote the final shaded color and preserved destination depth in `target`).
-                irisEnded = true;
-                try {
-                    iris.setShaderClipping(null);
-                }
-                finally {
-                    if (endIrisView != null) {
-                        Runnable toRun = endIrisView;
-                        endIrisView = null;
-                        toRun.run();
+            if (irisView && !IPGlobal.enableNestedShaderPortals) {
+                if (PortalViewIrisPolicy.shouldCollectNestedIrisFallbackViews(irisView, viewDepth, maxViewDepth)
+                    || atDepthCutoff) {
+                    List<Portal> nestedPortals = collectPortalsToRender(camera, cameraPos, destWorld, parentPortal);
+                    if (!nestedPortals.isEmpty()) {
+                        nested = new ArrayList<>(nestedPortals.size());
+                        for (Portal nestedPortal : nestedPortals) {
+                            nested.add(new PortalView(nestedPortal, null));
+                        }
                     }
                 }
             }
-            if (PortalViewIrisPolicy.shouldDrawPostRenderIrisNestedViews(irisView, renderedSuccessfully, !nested.isEmpty())) {
-                RenderSystem.setProjectionMatrix(normalSlice, projectionType);
+            else if (irisView) {
+                int maxShaderDepth = PortalViewIrisPolicy.getEffectiveMaxShaderViewDepth(
+                    IPGlobal.reducedPortalRendering, IPGlobal.maxPortalLayer, IPGlobal.enableNestedShaderPortals
+                );
+                if (viewDepth < maxViewDepth || atDepthCutoff) {
+                    List<Portal> nestedPortals = collectPortalsToRender(camera, cameraPos, destWorld, parentPortal);
+                    if (!nestedPortals.isEmpty()) {
+                        nested = new ArrayList<>(nestedPortals.size());
+                        for (Portal nestedPortal : nestedPortals) {
+                            if (atDepthCutoff
+                                || irisFailed
+                                || !PortalViewIrisPolicy.canRenderLiveNestedIrisView(
+                                    true, true, viewDepth, maxShaderDepth,
+                                    liveShaderViewsThisFrame, subtreeLiveShaderCap
+                                )) {
+                                nested.add(new PortalView(nestedPortal, null));
+                                continue;
+                            }
+                            ClientLevel nestedDestWorld = ClientWorldLoader.getOptionalWorld(nestedPortal.getDestDim());
+                            boolean hasCachedIrisPipeline = iris.hasReusablePortalViewPipeline(
+                                nestedPortal.getUUID(), nestedDestWorld, frameCounter
+                            );
+                            PlaceholderState existingPlaceholder = placeholderStates.get(nestedPortal.getUUID());
+                            int shownFrames = existingPlaceholder == null ? 0 : existingPlaceholder.placeholderShownFrames;
+                            if (shouldDeferFirstIrisCompile(
+                                hasLoadingPlaceholder(nestedPortal),
+                                hasCachedIrisPipeline,
+                                compiledNewIrisPipelineThisFrame,
+                                shownFrames
+                            )) {
+                                PortalView deferred = new PortalView(nestedPortal, null);
+                                deferred.placeholderOnly = true;
+                                nested.add(deferred);
+                                continue;
+                            }
+                            Runnable restoreIrisState = null;
+                            try {
+                                restoreIrisState = iris.preserveCameraState();
+                                renderPortalView(
+                                    gameRenderer, deltaTracker, camera, mainCameraState, nestedPortal,
+                                    unrolledViewMatrix, baseProjection, flipped, nested, subtreeLiveShaderCap
+                                );
+                                if (iris.consumeDidCompileNewPipeline()) {
+                                    compiledNewIrisPipelineThisFrame = true;
+                                }
+                            }
+                            catch (Throwable e) {
+                                recoverFromFailedView(gameRenderer);
+                                onIrisViewFailure(nestedPortal, e);
+                                nested.add(new PortalView(nestedPortal, null));
+                            }
+                            finally {
+                                if (restoreIrisState != null) {
+                                    try {
+                                        restoreIrisState.run();
+                                    }
+                                    catch (Throwable e) {
+                                        LOGGER.error("Failed to restore the Iris state after a nested portal view", e);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else if (viewDepth < maxViewDepth || atDepthCutoff) {
+                List<Portal> nestedPortals = collectPortalsToRender(camera, cameraPos, destWorld, parentPortal);
+                if (!nestedPortals.isEmpty()) {
+                    nested = new ArrayList<>(nestedPortals.size());
+                    for (Portal nestedPortal : nestedPortals) {
+                        if (atDepthCutoff || viewsRenderedThisFrame >= maxViewsPerFrame) {
+                            nested.add(new PortalView(nestedPortal, null));
+                            continue;
+                        }
+                        try {
+                            renderPortalView(
+                                gameRenderer, deltaTracker, camera, mainCameraState, nestedPortal,
+                                unrolledViewMatrix, baseProjection, flipped, nested, 0
+                            );
+                        }
+                        catch (Throwable e) {
+                            LOGGER.error("Failed to render nested portal view {}", nestedPortal, e);
+                            recoverFromFailedView(gameRenderer);
+                        }
+                    }
+                }
+            }
+            // the nested renders overwrote these
+            pendingNormalProjection = normalProjection;
+
+            float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
+
+            // Fill both the shared levelRenderState.cameraRenderState (read synchronously during render by
+            // submitFeatures / prepareChunkRenders / addCloudsPass) and a dedicated unshared snapshot passed
+            // to destRenderer.render(...). Vanilla's SectionOcclusionGraph.scheduleFullUpdate(CameraRenderState)
+            // reads cameraState.blockPos/pos/smartCull asynchronously on Util.backgroundExecutor(), so passing
+            // the shared singleton (or Camera's MutableBlockPos reference) would be overwritten by the next
+            // portal view or main GameRenderer.extract() before the background occlusion walk executes.
+            net.minecraft.core.BlockPos immutableBlockPos = net.minecraft.core.BlockPos.containing(cameraPos);
+            boolean cameraInSolidBlock = destWorld.getBlockState(immutableBlockPos).isSolidRender();
+            boolean smartCull = PortalFrustumGuard.shouldEnablePortalSmartCull(
+                viewDepth, PortalRendering.shouldEnableSodiumCaveCulling(), cameraInSolidBlock
+            );
+            net.minecraft.world.level.material.FogType fluidInCamera = camera.getFluidInCamera();
+            FogRenderer fogRenderer = ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getFogRenderer();
+            net.minecraft.client.renderer.fog.FogData fogData = fogRenderer.setupFog(
+                camera, client().options.getEffectiveRenderDistance(), deltaTracker, 0.0f, destWorld
+            );
+
+            CameraRenderState cameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
+            camera.extractRenderState(cameraState, deltaTracker);
+            // cave/occlusion culling assumes the camera is in open space. The virtual camera of a portal can be
+            // inside terrain relative to the destination, which culls the terrain wrongly (sky visible through ground)
+            cameraState.smartCull = smartCull;
+            cameraState.pos = cameraPos;
+            cameraState.blockPos = immutableBlockPos;
+            cameraState.viewRotationMatrix.set(viewMatrix);
+            cameraState.projectionMatrix.set(projectionMatrix);
+            cameraState.cullFrustum.set(frustum);
+            cameraState.fogType = fluidInCamera;
+            cameraState.fogData = fogData;
+
+            CameraRenderState viewCameraState = new CameraRenderState();
+            camera.extractRenderState(viewCameraState, deltaTracker);
+            viewCameraState.smartCull = smartCull;
+            viewCameraState.pos = cameraPos;
+            viewCameraState.blockPos = immutableBlockPos;
+            viewCameraState.viewRotationMatrix.set(viewMatrix);
+            viewCameraState.projectionMatrix.set(projectionMatrix);
+            viewCameraState.cullFrustum.set(frustum);
+            viewCameraState.fogType = fluidInCamera;
+            viewCameraState.fogData = fogData;
+
+            lastFogColor = cameraState.fogData.color.toString();
+            // the lightmap of the destination dimension: one Lightmap object per dimension, rendered once per frame
+            // (the camera already has the destination's environment attributes now)
+            net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> destDim = destWorld.dimension();
+            net.minecraft.client.renderer.Lightmap destLightmap =
+                lightmaps.computeIfAbsent(destDim, k -> new net.minecraft.client.renderer.Lightmap());
+            if (lightmapFrame.getOrDefault(destDim, -1L) != frameCounter) {
+                lightmapFrame.put(destDim, frameCounter);
+                ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_renderLightmap(
+                    destLightmap,
+                    lightmapStates.computeIfAbsent(destDim, k -> new net.minecraft.client.renderer.state.LightmapRenderState())
+                );
+            }
+            activeLightmap = destLightmap.getTextureView();
+            iris.syncExtractorBeforeExtract(destExtractor);
+            qouteall.imm_ptl.core.ducks.IELevelExtractorPortal extractorAccess =
+                (qouteall.imm_ptl.core.ducks.IELevelExtractorPortal) destExtractor;
+            boolean isMainRenderer = destRenderer == client().levelRenderer;
+            if (isMainRenderer) {
+                touchedMainRendererThisFrame = true;
+            }
+            extractorAccess.ip_invalidateFrustumCache();
+            if (PortalViewIrisPolicy.shouldInvalidateSodiumTerrainGraph(
+                isMainRenderer, renderersUsed.contains(destRenderer)
+            )) {
+                qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumCompat
+                    .invalidateTerrainGraph(destRenderer);
+            }
+            destExtractor.extract(deltaTracker, camera, partialTick);
+
+            // Portal views must not consume/fire the player's spawn-chunk loading callback
+            gameRenderer.gameRenderState().levelRenderState.playerCompiledSectionCallback = null;
+
+            // the extraction may have updated the camera state
+            cameraState = gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
+            cameraState.viewRotationMatrix.set(viewMatrix);
+            cameraState.projectionMatrix.set(projectionMatrix);
+
+            // vanilla decides the dark lower sky disc by the PLAYER's eye height in the destination level
+            // (SkyRenderer.shouldRenderDarkDisc); use the virtual camera instead
+            net.minecraft.client.renderer.state.level.SkyRenderState skyState =
+                gameRenderer.gameRenderState().levelRenderState.skyRenderState;
+            skyState.shouldRenderDarkDisc =
+                cameraPos.y - destWorld.getLevelData().getHorizonHeight(destWorld) < 0.0;
+
+            // Acquire this view's target AFTER nested children have finished so nested Iris views never
+            // clobber pendingSlot / pendingNewTarget or steal the parent's slot.
+            if (irisView) {
+                if (irisFailed) {
+                    return null;
+                }
+                boolean parentHasCached = iris.hasReusablePortalViewPipeline(
+                    parentPortal.getUUID(), destWorld, frameCounter
+                );
+                PlaceholderState parentPlaceholder = placeholderStates.get(parentPortal.getUUID());
+                int parentShownFrames = parentPlaceholder == null ? 0 : parentPlaceholder.placeholderShownFrames;
+                if (shouldDeferFirstIrisCompile(
+                    hasLoadingPlaceholder(parentPortal),
+                    parentHasCached,
+                    compiledNewIrisPipelineThisFrame,
+                    parentShownFrames
+                )) {
+                    deferredOut[0] = true;
+                    return null;
+                }
+                target = iris.acquirePortalViewTarget(
+                    parentPortal.getUUID(), destWorld, targetWidth, targetHeight, frameCounter
+                );
+                if (target == null) {
+                    return null;
+                }
+                irisResourcesAllocated = true;
+            }
+            else {
+                target = acquireTarget(targetWidth, targetHeight);
+            }
+
+            // render
+            activeTarget = target;
+
+            if (destRenderer == client().levelRenderer) {
+                touchedMainRendererThisFrame = true;
+            }
+            // slot 0: normal projection (sky), slot 1: oblique projection (set by an extra frame pass after the sky)
+            qouteall.imm_ptl.core.ducks.IEGameRendererPortal portalAccess =
+                (qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer;
+            GpuBufferSlice normalSlice = portalAccess.ip_getPortalProjectionBuffer(new Matrix4f(pendingNormalProjection), 0);
+            pendingObliqueSlice = portalAccess.ip_getPortalProjectionBuffer(new Matrix4f(cameraState.projectionMatrix), 1);
+            com.mojang.blaze3d.ProjectionType projectionType =
+                qouteall.imm_ptl.core.render.TransformationManager.isIsometricView
+                    ? com.mojang.blaze3d.ProjectionType.ORTHOGRAPHIC
+                    : com.mojang.blaze3d.ProjectionType.PERSPECTIVE;
+            GpuBufferSlice savedProjectionSlice = RenderSystem.getProjectionMatrixBuffer();
+            com.mojang.blaze3d.ProjectionType savedProjectionType = RenderSystem.getProjectionType();
+            RenderSystem.setProjectionMatrix(normalSlice, projectionType);
+            // vanilla terrain.vsh positions sections relative to Globals.CameraBlockPos/CameraOffset, which still hold the
+            // previous frame's MAIN camera here (written in GameRenderer.render). Not needed with Sodium, harmless with it.
+            ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_updateGlobalSettingsForView(
+                deltaTracker, cameraPos, target.width, target.height
+            );
+
+            // own fog UBO per view (see fogRendererPool). fogRenderer.setupFog above must stay on the main FogRenderer:
+            // Sodium reads its fog parameters from there in LevelExtractor.extract
+            FogRenderer viewFogRenderer = acquireFogRenderer();
+            viewFogRenderer.updateBuffer(cameraState.fogData);
+            GpuBufferSlice terrainFog = viewFogRenderer.getBuffer(FogRenderer.FogMode.WORLD);
+
+            // Sodium draws terrain with its own captured projection (set in GameRenderer.renderLevel, i.e. the previous
+            // frame's main projection at this point): make it use the oblique projection of this view too
+            Matrix4f sodiumProjection = SodiumProjectionCompat.getCapturedProjection(gameRenderer);
+            Matrix4f savedSodiumProjection = sodiumProjection == null ? null : new Matrix4f(sodiumProjection);
+            if (sodiumProjection != null) {
+                sodiumProjection.set(cameraState.projectionMatrix);
+            }
+
+            renderersUsed.add(destRenderer);
+
+            boolean pushedNested = !irisView && !nested.isEmpty();
+            if (pushedNested) {
                 drawListStack.push(nested);
-                try {
-                    drawViews(target, new Matrix4f(viewCameraState.viewRotationMatrix), viewCameraState.pos);
+            }
+
+            qouteall.imm_ptl.core.ducks.IELevelRendererPortal rendererAccess =
+                (qouteall.imm_ptl.core.ducks.IELevelRendererPortal) destRenderer;
+            net.minecraft.client.renderer.CloudRenderer originalClouds = rendererAccess.ip_getCloudRenderer();
+            rendererAccess.ip_setCloudRenderer(acquireCloudRenderer());
+            Runnable endIrisView = null;
+            boolean prevCurrentViewIsIris = currentViewIsIris;
+            currentViewIsIris = irisView;
+            boolean irisEnded = false;
+            boolean renderedSuccessfully = false;
+            Matrix4f savedRenderModelView = new Matrix4f(RenderSystem.getModelViewStack());
+            try {
+                if (irisView) {
+                    // Iris' LevelRenderer hook now gets this view's pooled camera pipeline (reused or created on first use)
+                    endIrisView = iris.beginPortalView(parentPortal.getUUID(), target, frameCounter);
+                    if (iris.consumeDidCompileNewPipeline()) {
+                        compiledNewIrisPipelineThisFrame = true;
+                    }
+                    iris.setShaderClipping(shaderClip);
                 }
-                catch (Throwable e) {
-                    LOGGER.error("Failed to draw nested shader fallback panes for {}", parentPortal, e);
+                destRenderer.render(
+                    ((qouteall.imm_ptl.core.ducks.IEGameRendererPortal) gameRenderer).ip_getResourcePool(),
+                    false, viewCameraState,
+                    terrainFog, viewCameraState.fogData.color, true, false
+                );
+                renderedSuccessfully = true;
+                if (irisView) {
+                    // End Iris' portal pipeline BEFORE drawing nested panes so our RenderPass draws cleanly
+                    // onto `target` after Iris' finalizeLevelRendering() composite/final pass (which wrote the
+                    // final shaded color and preserved destination depth in `target`).
+                    irisEnded = true;
+                    try {
+                        iris.setShaderClipping(null);
+                    }
+                    finally {
+                        if (endIrisView != null) {
+                            Runnable toRun = endIrisView;
+                            endIrisView = null;
+                            toRun.run();
+                        }
+                    }
                 }
-                finally {
+                if (PortalViewIrisPolicy.shouldDrawPostRenderIrisNestedViews(irisView, renderedSuccessfully, !nested.isEmpty())) {
+                    RenderSystem.setProjectionMatrix(normalSlice, projectionType);
+                    drawListStack.push(nested);
+                    try {
+                        drawViews(target, new Matrix4f(viewCameraState.viewRotationMatrix), viewCameraState.pos);
+                    }
+                    catch (Throwable e) {
+                        LOGGER.error("Failed to draw nested shader panes for {}", parentPortal, e);
+                    }
+                    finally {
+                        drawListStack.pop();
+                    }
+                }
+            }
+            finally {
+                if (!renderedSuccessfully) {
+                    restoreModelViewStack(RenderSystem.getModelViewStack(), savedRenderModelView);
+                }
+                currentViewIsIris = prevCurrentViewIsIris;
+                extractorAccess.ip_invalidateFrustumCache();
+                if (irisView && !irisEnded) {
+                    try {
+                        iris.setShaderClipping(null);
+                    }
+                    finally {
+                        if (endIrisView != null) {
+                            endIrisView.run();
+                        }
+                    }
+                }
+                if (pushedNested) {
                     drawListStack.pop();
                 }
+                pendingObliqueSlice = null;
+                if (savedProjectionSlice != null && savedProjectionType != null) {
+                    RenderSystem.setProjectionMatrix(savedProjectionSlice, savedProjectionType);
+                }
+                rendererAccess.ip_setCloudRenderer(originalClouds);
+                if (sodiumProjection != null) {
+                    sodiumProjection.set(savedSodiumProjection);
+                }
             }
+            targetReturned = true;
+            return target;
         }
         finally {
-            currentViewIsIris = prevCurrentViewIsIris;
-            extractorAccess.ip_invalidateFrustumCache();
-            if (irisView && !irisEnded) {
-                try {
-                    iris.setShaderClipping(null);
-                }
-                finally {
-                    if (endIrisView != null) {
-                        endIrisView.run();
+            if (!targetReturned && !irisView && target != null) {
+                recycleTarget(target);
+            }
+            for (PortalView v : nested) {
+                if (v.target != null) {
+                    if (v.persistentTarget) {
+                        if (v.pinned) {
+                            v.pinned = false;
+                            iris.unpinPortalViewTarget(v.target);
+                        }
+                    }
+                    else {
+                        recycleTarget(v.target);
                     }
                 }
+                nestedViewsOwned.remove(v);
             }
-            if (pushedNested) {
-                drawListStack.pop();
-            }
-            pendingObliqueSlice = null;
-            if (savedProjectionSlice != null && savedProjectionType != null) {
-                RenderSystem.setProjectionMatrix(savedProjectionSlice, savedProjectionType);
-            }
-            rendererAccess.ip_setCloudRenderer(originalClouds);
-            if (sodiumProjection != null) {
-                sodiumProjection.set(savedSodiumProjection);
-            }
+            nested.clear();
         }
     }
 
@@ -1876,7 +2151,7 @@ public class PortalViewRenderer {
         int savedWindowHeight = 0;
         boolean overrideScreenSize = false;
         Minecraft mc = client();
-        if (mainTargetPass && mainTarget != null && mc.gameRenderer != null) {
+        if (mainTarget != null && mc.gameRenderer != null) {
             net.minecraft.client.renderer.state.WindowRenderState windowState =
                 mc.gameRenderer.gameRenderState().windowRenderState;
             if (windowState != null && VrCameraPolicy.shouldOverrideGlobalsScreenSize(

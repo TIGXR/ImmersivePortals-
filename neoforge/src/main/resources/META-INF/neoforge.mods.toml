@@ -6,7 +6,7 @@ issueTrackerURL = "https://discord.gg/jbpVurfmjn"
 [[mods]]
 modId = "immersive_portals"
 version = "${version}"
-displayName = "Immersive Portals"
+displayName = "Immersive Portals Continued"
 displayURL = "https://labs.tigxr.com/wiki/immersive-portals/"
 logoFile = "assets/immersive_portals/icon.png"
 authors = "TIGXR Labs"
