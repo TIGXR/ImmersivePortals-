@@ -35,9 +35,14 @@ class IPConfigAndVanillaScreenTest {
 
         IPConfig initial = IPConfig.loadConfig(configFile);
         assertTrue(Files.isRegularFile(configFile), "loadConfig should create default JSON when missing");
+        assertEquals(2, initial.maxPortalLayer);
+        assertEquals(2, IPGlobal.maxPortalLayer);
+        assertFalse(initial.enableNestedShaderPortals);
+        assertFalse(IPGlobal.enableNestedShaderPortals);
 
         initial.maxPortalLayer = 8;
         initial.shaderPortalResolutionScale = 75;
+        initial.enableNestedShaderPortals = true;
         initial.reducedPortalRendering = true;
         initial.pureMirror = true;
         initial.netherPortalMode = IPGlobal.NetherPortalMode.vanilla;
@@ -51,6 +56,7 @@ class IPConfigAndVanillaScreenTest {
         IPConfig reloaded = IPConfig.loadConfig(configFile);
         assertEquals(8, reloaded.maxPortalLayer);
         assertEquals(75, reloaded.shaderPortalResolutionScale);
+        assertTrue(reloaded.enableNestedShaderPortals);
         assertTrue(reloaded.reducedPortalRendering);
         assertTrue(reloaded.pureMirror);
         assertEquals(IPGlobal.NetherPortalMode.vanilla, reloaded.netherPortalMode);
@@ -60,16 +66,44 @@ class IPConfigAndVanillaScreenTest {
         assertEquals(64, reloaded.scaleLimit);
         assertTrue(reloaded.portalWandUsableOnSurvivalMode);
 
-        // Verify bounds clamping in onConfigChanged()
-        reloaded.maxPortalLayer = 99;
-        reloaded.shaderPortalResolutionScale = 5;
-        reloaded.indirectLoadingRadiusCap = 100;
-        reloaded.scaleLimit = 1;
-        reloaded.onConfigChanged();
-        assertEquals(10, reloaded.maxPortalLayer);
-        assertEquals(25, reloaded.shaderPortalResolutionScale);
-        assertEquals(32, reloaded.indirectLoadingRadiusCap);
-        assertEquals(4, reloaded.scaleLimit);
+        // Verify 0..10 valid maxPortalLayer values & enableNestedShaderPortals false round-trip
+        for (int layer = 0; layer <= 10; layer++) {
+            reloaded.maxPortalLayer = layer;
+            reloaded.enableNestedShaderPortals = (layer % 2 == 1);
+            reloaded.saveToPath(configFile);
+            IPConfig layerReloaded = IPConfig.loadConfig(configFile);
+            assertEquals(layer, layerReloaded.maxPortalLayer);
+            assertEquals(layer % 2 == 1, layerReloaded.enableNestedShaderPortals);
+        }
+
+        // Verify bounds clamping and IPGlobal propagation in onConfigChanged()
+        boolean prevNested = IPGlobal.enableNestedShaderPortals;
+        int prevLayer = IPGlobal.maxPortalLayer;
+        boolean prevReduced = IPGlobal.reducedPortalRendering;
+        try {
+            reloaded.maxPortalLayer = -3;
+            reloaded.onConfigChanged();
+            assertEquals(0, reloaded.maxPortalLayer);
+            assertEquals(0, IPGlobal.maxPortalLayer);
+
+            reloaded.maxPortalLayer = 99;
+            reloaded.shaderPortalResolutionScale = 5;
+            reloaded.enableNestedShaderPortals = true;
+            reloaded.indirectLoadingRadiusCap = 100;
+            reloaded.scaleLimit = 1;
+            reloaded.onConfigChanged();
+            assertEquals(10, reloaded.maxPortalLayer);
+            assertEquals(10, IPGlobal.maxPortalLayer);
+            assertEquals(25, reloaded.shaderPortalResolutionScale);
+            assertTrue(IPGlobal.enableNestedShaderPortals);
+            assertEquals(32, reloaded.indirectLoadingRadiusCap);
+            assertEquals(4, reloaded.scaleLimit);
+        }
+        finally {
+            IPGlobal.enableNestedShaderPortals = prevNested;
+            IPGlobal.maxPortalLayer = prevLayer;
+            IPGlobal.reducedPortalRendering = prevReduced;
+        }
     }
 
     @Test
@@ -113,6 +147,36 @@ class IPConfigAndVanillaScreenTest {
         assertFalse(allVisible.contains("compatibilityRenderMode"));
         assertFalse(allVisible.contains("portalsChangeGravityByDefault"));
         assertTrue(allVisible.contains("reducedPortalRendering"));
+        assertTrue(IPVanillaConfigScreen.VISIBLE_CLIENT_OPTIONS.contains("enableNestedShaderPortals"));
+    }
+
+    @Test
+    void ipConfigGuiWiresEnableNestedShaderPortalsAndCreateClothConfigScreen() throws Exception {
+        ClassNode guiNode = readClassNode("qouteall/imm_ptl/core/platform_specific/IPConfigGUI");
+        boolean readsNestedField = false;
+        boolean writesNestedField = false;
+        boolean hasCreateClothConfigScreen = false;
+        for (MethodNode m : guiNode.methods) {
+            if ("createClothConfigScreen".equals(m.name)
+                && "(Lnet/minecraft/client/gui/screens/Screen;)Lnet/minecraft/client/gui/screens/Screen;".equals(m.desc)) {
+                hasCreateClothConfigScreen = true;
+            }
+            for (AbstractInsnNode insn : m.instructions) {
+                if (insn instanceof FieldInsnNode fi
+                    && "qouteall/imm_ptl/core/platform_specific/IPConfig".equals(fi.owner)
+                    && "enableNestedShaderPortals".equals(fi.name)) {
+                    if (insn.getOpcode() == org.objectweb.asm.Opcodes.GETFIELD) {
+                        readsNestedField = true;
+                    }
+                    else if (insn.getOpcode() == org.objectweb.asm.Opcodes.PUTFIELD) {
+                        writesNestedField = true;
+                    }
+                }
+            }
+        }
+        assertTrue(hasCreateClothConfigScreen, "IPConfigGUI must expose createClothConfigScreen(Screen)");
+        assertTrue(readsNestedField, "IPConfigGUI must read IPConfig.enableNestedShaderPortals");
+        assertTrue(writesNestedField, "IPConfigGUI must write IPConfig.enableNestedShaderPortals in save consumer");
     }
 
     @Test
@@ -122,7 +186,8 @@ class IPConfigAndVanillaScreenTest {
             "qouteall/imm_ptl/core/platform_specific/IPVanillaConfigScreen",
             "qouteall/imm_ptl/core/IPGlobal",
             "qouteall/imm_ptl/core/IPModMain",
-            "qouteall/imm_ptl/core/render/ShaderCodeTransformation"
+            "qouteall/imm_ptl/core/render/ShaderCodeTransformation",
+            "qouteall/imm_ptl/core/commands/ClientDebugCommand"
         };
 
         for (String cls : runtimeClasses) {

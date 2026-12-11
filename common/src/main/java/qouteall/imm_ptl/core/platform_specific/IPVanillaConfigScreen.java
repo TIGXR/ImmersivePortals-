@@ -45,7 +45,8 @@ public class IPVanillaConfigScreen extends Screen {
         "enableNetherPortalEffect",
         "enableClientPerformanceAdjustment",
         "clientTolerantVersionMismatchWithServer",
-        "shaderPortalResolutionScale"
+        "shaderPortalResolutionScale",
+        "enableNestedShaderPortals"
     );
 
     public static final List<String> VISIBLE_COMMON_OPTIONS = List.of(
@@ -79,6 +80,7 @@ public class IPVanillaConfigScreen extends Screen {
     private boolean enableClientPerformanceAdjustment;
     private boolean clientTolerantVersionMismatchWithServer;
     private int shaderPortalResolutionScale;
+    private boolean enableNestedShaderPortals;
 
     private IPGlobal.NetherPortalMode netherPortalMode;
     private IPGlobal.EndPortalMode endPortalMode;
@@ -111,6 +113,7 @@ public class IPVanillaConfigScreen extends Screen {
         this.enableClientPerformanceAdjustment = src.enableClientPerformanceAdjustment;
         this.clientTolerantVersionMismatchWithServer = src.clientTolerantVersionMismatchWithServer;
         this.shaderPortalResolutionScale = src.shaderPortalResolutionScale;
+        this.enableNestedShaderPortals = src.enableNestedShaderPortals;
 
         this.netherPortalMode = src.netherPortalMode != null
             ? src.netherPortalMode : IPGlobal.NetherPortalMode.adaptive;
@@ -141,6 +144,7 @@ public class IPVanillaConfigScreen extends Screen {
         dst.enableClientPerformanceAdjustment = this.enableClientPerformanceAdjustment;
         dst.clientTolerantVersionMismatchWithServer = this.clientTolerantVersionMismatchWithServer;
         dst.shaderPortalResolutionScale = this.shaderPortalResolutionScale;
+        dst.enableNestedShaderPortals = this.enableNestedShaderPortals;
 
         dst.netherPortalMode = this.netherPortalMode;
         dst.endPortalMode = this.endPortalMode;
@@ -216,6 +220,7 @@ public class IPVanillaConfigScreen extends Screen {
         list.addWidget(boolToggle("enableClientPerformanceAdjustment", this.enableClientPerformanceAdjustment, true, v -> this.enableClientPerformanceAdjustment = v));
         list.addWidget(boolToggle("clientTolerantVersionMismatchWithServer", this.clientTolerantVersionMismatchWithServer, false, v -> this.clientTolerantVersionMismatchWithServer = v));
         list.addWidget(intSlider("shaderPortalResolutionScale", this.shaderPortalResolutionScale, 25, 100, true, v -> this.shaderPortalResolutionScale = v));
+        list.addWidget(boolToggle("enableNestedShaderPortals", this.enableNestedShaderPortals, true, v -> this.enableNestedShaderPortals = v));
 
         // Common Config section
         list.addSectionHeader(Component.translatable(PREFIX + "category.default"));
@@ -301,7 +306,7 @@ public class IPVanillaConfigScreen extends Screen {
             this.min = min;
             this.max = max;
             this.onChange = onChange;
-            this.currentValue = Mth.clamp(initial, min, max);
+            this.currentValue = Math.clamp(initial, min, max);
             updateMessage();
         }
 
@@ -309,7 +314,7 @@ public class IPVanillaConfigScreen extends Screen {
             if (max <= min) {
                 return 0.0;
             }
-            return (double) (Mth.clamp(value, min, max) - min) / (double) (max - min);
+            return (double) (Math.clamp(value, min, max) - min) / (double) (max - min);
         }
 
         @Override
@@ -319,7 +324,7 @@ public class IPVanillaConfigScreen extends Screen {
 
         @Override
         protected void applyValue() {
-            this.currentValue = Mth.clamp((int) Math.round(this.min + this.value * (this.max - this.min)), this.min, this.max);
+            this.currentValue = Math.clamp((int) Math.round(this.min + this.value * (this.max - this.min)), this.min, this.max);
             this.onChange.accept(this.currentValue);
         }
     }

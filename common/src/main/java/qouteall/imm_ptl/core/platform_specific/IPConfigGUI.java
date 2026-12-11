@@ -77,6 +77,11 @@ public class IPConfigGUI {
             .setTooltip(optionTooltip("shaderPortalResolutionScale"))
             .setSaveConsumer(v -> config.shaderPortalResolutionScale = v)
             .build());
+        client.addEntry(entryBuilder.startBooleanToggle(optionLabel("enableNestedShaderPortals"), config.enableNestedShaderPortals)
+            .setDefaultValue(defaults.enableNestedShaderPortals)
+            .setTooltip(optionTooltip("enableNestedShaderPortals"))
+            .setSaveConsumer(v -> config.enableNestedShaderPortals = v)
+            .build());
 
         // Common category (matches IPConfig non-excluded default fields)
         ConfigCategory common = builder.getOrCreateCategory(
