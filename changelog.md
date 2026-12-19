@@ -1,3 +1,7 @@
+26.4.0-beta.3 (NeoForge only)
+
+- Fixed a startup crash on Minecraft 26.4 after NeoForge renamed `RegisterGuiLayersEvent` to `RegisterHudLayersEvent` ([#2](https://github.com/TIGXR/ImmersivePortals-/issues/2)). This build requires NeoForge `26.4.0.6-beta` or later.
+
 26.4.0-beta.1
 
 - Ported Immersive Portals (with bundled DimLib `1.2.0+mc26.4`) to Minecraft **26.4** for **Fabric** (Fabric Loader `0.20.1`, Fabric API `0.169.2+26.4`, Sodium `0.9.4`, Iris `1.12.3+26.4`) and **NeoForge** (`26.4.0.0-beta`, Sodium `0.9.4`). MinecraftForge is temporarily disabled on `port-26.4` (`enable_forge=false`) until Forge 26.4 releases.

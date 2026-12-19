@@ -133,7 +133,7 @@ class NeoForgeMetadataTest {
     }
 
     @Test
-    void neoforgeAndDimlibVersionRangesAccept26_4BetaReleases() throws Exception {
+    void neoforgeVersionRangesRespectHudLayerApiBoundary() throws Exception {
         Pattern nfRangePattern = Pattern.compile(
             "modId\\s*=\\s*\"neoforge\"[\\s\\S]*?versionRange\\s*=\\s*\"([^\"]+)\""
         );
@@ -155,17 +155,24 @@ class NeoForgeMetadataTest {
             Matcher m = nfRangePattern.matcher(entry[1]);
             assertTrue(m.find(), "Missing neoforge dependency versionRange in " + entry[0]);
             VersionRange range = VersionRange.createFromVersionSpec(m.group(1));
+            for (String earlier : new String[]{"26.4.0.0-beta", "26.4.0", "26.4.0.5-beta"}) {
+                assertEquals(
+                    "dimlib".equals(entry[0]),
+                    range.containsVersion(new DefaultArtifactVersion(earlier)),
+                    entry[0] + " has an incorrect NeoForge compatibility declaration for " + earlier
+                );
+            }
             assertTrue(
-                range.containsVersion(new DefaultArtifactVersion("26.4.0.0-beta")),
-                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.0.0-beta"
+                range.containsVersion(new DefaultArtifactVersion("26.4.0.6-beta")),
+                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.0.6-beta"
             );
             assertTrue(
                 range.containsVersion(new DefaultArtifactVersion("26.4.0.12-beta")),
                 entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.0.12-beta"
             );
             assertTrue(
-                range.containsVersion(new DefaultArtifactVersion("26.4.0")),
-                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.0"
+                range.containsVersion(new DefaultArtifactVersion("26.4.0.6")),
+                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.0.6"
             );
             assertFalse(
                 range.containsVersion(new DefaultArtifactVersion("26.3.0.119")),

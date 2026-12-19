@@ -18,7 +18,7 @@ import net.neoforged.neoforge.client.event.AppendDebugScreenProfilesEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -71,7 +71,7 @@ public final class ImmersivePortalsNeoForgeClient {
         modEventBus.addListener(FMLClientSetupEvent.class, ImmersivePortalsNeoForgeClient::onClientSetup);
         modEventBus.addListener(RegisterEvent.class, ImmersivePortalsNeoForgeClient::onRegisterClientRegistries);
         modEventBus.addListener(AppendDebugScreenProfilesEvent.class, ImmersivePortalsNeoForgeClient::onAppendDebugProfiles);
-        modEventBus.addListener(RegisterGuiLayersEvent.class, ImmersivePortalsNeoForgeClient::onRegisterGuiLayers);
+        modEventBus.addListener(RegisterHudLayersEvent.class, ImmersivePortalsNeoForgeClient::onRegisterHudLayers);
         modEventBus.addListener(RegisterClientPayloadHandlersEvent.class, ImmersivePortalsNeoForgeClient::onRegisterClientPayloads);
 
         modContainer.registerExtensionPoint(
@@ -183,7 +183,7 @@ public final class ImmersivePortalsNeoForgeClient {
         );
     }
 
-    private static void onRegisterGuiLayers(RegisterGuiLayersEvent event) {
+    private static void onRegisterHudLayers(RegisterHudLayersEvent event) {
         event.registerAboveAll(
             Identifier.fromNamespaceAndPath("immersive_portals", "custom_text_overlay"),
             CustomTextOverlay::render

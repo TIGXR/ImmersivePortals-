@@ -23,7 +23,7 @@ See through portals, walk across dimensions with zero loading screens, and build
 
 ## What's New in 26.1, 26.2, 26.3 & 26.4
 
-- **Minecraft 26.4 ("Deep Freeze") Support:** Live-tested Fabric and NeoForge (`26.4.0.0-beta+`) builds verified on Minecraft 26.4's Vulkan renderer, updated for MC 26.4's `BuiltInClientRegistries.ENTITY_RENDERER`, `PermissionProviderCheck` & `SerializableArgument` command APIs, and `ChunkMap.sendEntityChanges()` entity sync pipeline.
+- **Minecraft 26.4 ("Deep Freeze") Support:** Live-tested Fabric and NeoForge (`26.4.0.6-beta+`) builds verified on Minecraft 26.4's Vulkan renderer, updated for MC 26.4's `BuiltInClientRegistries.ENTITY_RENDERER`, `PermissionProviderCheck` & `SerializableArgument` command APIs, and `ChunkMap.sendEntityChanges()` entity sync pipeline.
 - **Multi-Loader (Fabric, NeoForge & Forge):** Native **Fabric** and **NeoForge** across **Minecraft 26.4, 26.3, 26.2, and 26.1 / 26.1.1 / 26.1.2**, plus **MinecraftForge** across **26.3, 26.2, and 26.1–26.1.2** (`common/`, `fabric/`, `neoforge/`, `forge/`, and multi-loader `dimlib`). Forge 26.4 will be added once upstream Forge releases for 26.4.
 - **Blaze3D & RenderPearl Portal Renderer:** Rebuilt for Minecraft 26.1/26.2's Blaze3D pipeline and updated for Minecraft 26.3/26.4's RenderPearl API (OpenGL & Vulkan), with Reverse-Z (`26.2`–`26.4`) and Standard-Z (`26.1`) oblique near-plane clipping, dynamic ring-buffer growth, VR/Vivecraft stereo camera fixes, and nested portal/mirror rendering.
 - **Modern Shader & Mod Compatibility:** First-class compatibility with **Sodium 0.9.x** (`0.9.4+mc26.4` verified on Fabric & NeoForge), **Iris 1.11.x & 1.12.x** (`1.12.3+mc26.4` verified on Fabric; NeoForge Iris 26.4 pending upstream), **Mod Menu** (`22.0.0-beta.2` on Fabric 26.4), **Vivecraft**, **Voxy**, **Euphoria Patcher**, **EntityCulling**, **Litematica**, **Fancy World Animations**, and **Sound Physics Remastered**.
@@ -35,7 +35,7 @@ See through portals, walk across dimensions with zero loading screens, and build
 - **Minecraft:** `26.4`, `26.3`, `26.2`, and `26.1` / `26.1.1` / `26.1.2`
 - **Mod Loader:**
   - **Fabric:** Fabric Loader (`>= 0.20.1`) + Fabric API (`0.169.2+26.4` on 26.4) for `26.1`–`26.4`
-  - **NeoForge:** NeoForge `26.4.0.0-beta+` (`26.4`) and NeoForge `26.1` / `26.2` / `26.3`
+  - **NeoForge:** NeoForge `26.4.0.6-beta+` (`26.4`) and NeoForge `26.1` / `26.2` / `26.3`
   - **MinecraftForge:** Forge `26.1`–`26.1.2` / `26.2` / `26.3` *(Forge 26.4 pending upstream release)*
 - **Java:** 25+
 - **Memory:** 4 GB+ RAM recommended
