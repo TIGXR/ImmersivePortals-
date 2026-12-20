@@ -1,3 +1,8 @@
+26.4.0-beta.4 (Fabric and NeoForge)
+
+- Fixed terrain disappearing or flashing when looking through a portal to another location in the same dimension. This could affect both OpenGL and Vulkan, especially over long distances.
+- Portal views now keep their own terrain and chunk updates separate from the player's view when using the vanilla renderer. Background visibility updates also use a snapshot of the camera.
+
 26.4.0-beta.3 (NeoForge only)
 
 - Fixed a startup crash on Minecraft 26.4 after NeoForge renamed `RegisterGuiLayersEvent` to `RegisterHudLayersEvent` ([#2](https://github.com/TIGXR/ImmersivePortals-/issues/2)). This build requires NeoForge `26.4.0.6-beta` or later.

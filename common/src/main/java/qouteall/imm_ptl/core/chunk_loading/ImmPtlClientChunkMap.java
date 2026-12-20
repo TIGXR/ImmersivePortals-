@@ -55,7 +55,45 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
     
     // MC 26.2 vanilla LevelExtractor/SectionOcclusionGraph double-buffered chunk & empty-section
     // tracking sets (replaces ClientChunkCache.storage's tracking arrays since storage is unused).
-    private final UpdateTrackingBuffers updateTrackingBuffers = new UpdateTrackingBuffers();
+    private final UpdateStreams streams = new UpdateStreams();
+
+    public PortalUpdates createPortalUpdates() {
+        return new PortalUpdates(streams, chunkMapForMainThread.values());
+    }
+
+    // LevelExtractor flips its input sets on each extract. A second terrain renderer must
+    // see the same chunk changes without consuming the player's pending updates.
+    static final class UpdateStreams {
+        UpdateTrackingBuffers extracting = new UpdateTrackingBuffers();
+        final List<UpdateTrackingBuffers> all = new java.util.ArrayList<>(List.of(extracting));
+    }
+
+    public static final class PortalUpdates implements AutoCloseable {
+        private final UpdateStreams streams;
+        private final UpdateTrackingBuffers updates = new UpdateTrackingBuffers();
+
+        PortalUpdates(UpdateStreams streams, Iterable<LevelChunk> loaded) {
+            this.streams = streams;
+            loaded.forEach(updates::onChunkAdded);
+            streams.all.add(updates);
+        }
+
+        public void extract(Runnable action) {
+            UpdateTrackingBuffers previous = streams.extracting;
+            streams.extracting = updates;
+            try {
+                action.run();
+            }
+            finally {
+                streams.extracting = previous;
+            }
+        }
+
+        @Override
+        public void close() {
+            streams.all.remove(updates);
+        }
+    }
     
     public static final SignalArged<LevelChunk> clientChunkLoadSignal = new SignalArged<>();
     public static final SignalArged<LevelChunk> clientChunkUnloadSignal = new SignalArged<>();
@@ -78,7 +116,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
             modifyChunkMap(chunkMap -> {
                 chunkMap.remove(chunkPos.pack());
             });
-            updateTrackingBuffers.onChunkRemoved(chunk);
+            for (var updates : streams.all) updates.onChunkRemoved(chunk);
             
             O_O.postClientChunkUnloadEvent(chunk);
             this.level.unload(chunk);
@@ -166,11 +204,11 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
             modifyChunkMap(chunkMap -> {
                 chunkMap.put(chunkPosLong, worldChunkToPut);
             });
-            updateTrackingBuffers.onChunkAdded(worldChunk);
+            for (var updates : streams.all) updates.onChunkAdded(worldChunk);
         }
         else {
             loadChunkDataFromPacket(x, z, packetData, worldChunk);
-            updateTrackingBuffers.refreshEmptySections(worldChunk);
+            for (var updates : streams.all) updates.refreshEmptySections(worldChunk);
         }
         
         this.level.onChunkLoaded(new ChunkPos(x, z));
@@ -261,27 +299,27 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
 
     @Override
     public LongOpenHashSet addedEmptySections() {
-        return updateTrackingBuffers.addedEmptySections();
+        return streams.extracting.addedEmptySections();
     }
 
     @Override
     public LongOpenHashSet removedEmptySections() {
-        return updateTrackingBuffers.removedEmptySections();
+        return streams.extracting.removedEmptySections();
     }
 
     @Override
     public LongOpenHashSet addedLoadedChunks() {
-        return updateTrackingBuffers.addedLoadedChunks();
+        return streams.extracting.addedLoadedChunks();
     }
 
     @Override
     public LongOpenHashSet removedLoadedChunks() {
-        return updateTrackingBuffers.removedLoadedChunks();
+        return streams.extracting.removedLoadedChunks();
     }
 
     @Override
     public void flipUpdateTrackingSets() {
-        updateTrackingBuffers.flip();
+        streams.extracting.flip();
     }
 
     @Override
@@ -289,7 +327,9 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
         if (!isChunkLoaded(sectionX, sectionZ)) {
             return;
         }
-        updateTrackingBuffers.onSectionEmptinessChanged(sectionX, sectionY, sectionZ, isEmpty);
+        for (var updates : streams.all) {
+            updates.onSectionEmptinessChanged(sectionX, sectionY, sectionZ, isEmpty);
+        }
     }
 
     /**

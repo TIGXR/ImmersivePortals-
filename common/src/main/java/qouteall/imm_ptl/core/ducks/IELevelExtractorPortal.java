@@ -7,4 +7,6 @@ public interface IELevelExtractorPortal {
      * the previous view rendered through this extractor.
      */
     void ip_invalidateFrustumCache();
+
+    void ip_markPortalSectionDirty(int x, int y, int z, boolean fromPlayer);
 }

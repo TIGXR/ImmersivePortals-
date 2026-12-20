@@ -980,6 +980,7 @@ public class PortalViewRenderer {
         fogRendererPool.clear();
         fogRenderersUsed = 0;
         renderersUsed.clear();
+        PortalTerrain.clear();
         cloudTextureData = null;
         lightmaps.values().forEach(net.minecraft.client.renderer.Lightmap::close);
         lightmaps.clear();
@@ -1082,7 +1083,9 @@ public class PortalViewRenderer {
         frameDeltaSeconds = placeholderLastNanos == 0
             ? 0 : java.lang.Math.min(0.1f, (nowNanos - placeholderLastNanos) / 1.0e9f);
         placeholderLastNanos = nowNanos;
+        boolean reload = cloudTextureReloadPending;
         endFrameOfViewResources();
+        PortalTerrain.beginFrame(client(), frameCounter, reload);
         // per-frame portal counters (RenderStates.getRenderedPortalNum() gates particle extraction in views)
         if (!isRenderingViews) {
             RenderStates.onFrameStart();
@@ -1484,9 +1487,9 @@ public class PortalViewRenderer {
         if (destWorld == null) {
             return;
         }
-        LevelExtractor destExtractor = ClientWorldLoader.WORLD_EXTRACTOR_MAP.get(portal.getDestDim());
-        LevelRenderer destRenderer = ClientWorldLoader.getWorldRenderer(portal.getDestDim());
-        if (destExtractor == null) {
+        LevelExtractor worldExtractor = ClientWorldLoader.WORLD_EXTRACTOR_MAP.get(portal.getDestDim());
+        LevelRenderer worldRenderer = ClientWorldLoader.getWorldRenderer(portal.getDestDim());
+        if (worldExtractor == null) {
             return;
         }
 
@@ -1648,6 +1651,12 @@ public class PortalViewRenderer {
 
             Quaternionf rotationB = ObliqueProjection.extractCameraRotation(viewB);
 
+            PortalTerrain terrain = irisView ? null : PortalTerrain.acquire(
+                client(), destWorld, worldRenderer, worldExtractor, mainTarget, newCameraPos, frameCounter
+            );
+            LevelExtractor destExtractor = terrain == null ? worldExtractor : terrain.extractor;
+            LevelRenderer destRenderer = terrain == null ? worldRenderer : terrain.renderer;
+
             // Reserve 1 live shader view slot for this parent BEFORE recursing into nested children.
             if (irisView) {
                 liveShaderViewsThisFrame++;
@@ -1664,7 +1673,7 @@ public class PortalViewRenderer {
                     portalCamera.ip_beginPortalOverride(destWorld, newCameraPos, rotationB, frustum, viewB);
                     try {
                         renderedTarget[0] = renderLevelInto(
-                            gameRenderer, deltaTracker, camera, mainCameraState, destWorld, destExtractor, destRenderer,
+                            gameRenderer, deltaTracker, camera, mainCameraState, destWorld, terrain, destExtractor, destRenderer,
                             targetWidth, targetHeight, viewB, renderView, obliqueProjection, frustum, newCameraPos,
                             portal, baseProjection, mirrored, normalProjection, irisView, viewShaderClip,
                             subtreeLiveShaderCap, deferredOut
@@ -1742,7 +1751,7 @@ public class PortalViewRenderer {
 
     private static @org.jetbrains.annotations.Nullable TextureTarget renderLevelInto(
         GameRenderer gameRenderer, DeltaTracker deltaTracker, Camera camera, CameraRenderState mainCameraState,
-        ClientLevel destWorld,
+        ClientLevel destWorld, @org.jetbrains.annotations.Nullable PortalTerrain terrain,
         LevelExtractor destExtractor, LevelRenderer destRenderer, int targetWidth, int targetHeight,
         Matrix4f unrolledViewMatrix, Matrix4f viewMatrix, Matrix4f projectionMatrix, Frustum frustum, Vec3 cameraPos,
         Portal parentPortal, Matrix4f baseProjection, boolean flipped, Matrix4f normalProjection,
@@ -1935,7 +1944,12 @@ public class PortalViewRenderer {
                 qouteall.imm_ptl.core.compat.sodium_compatibility.SodiumCompat
                     .invalidateTerrainGraph(destRenderer);
             }
-            destExtractor.extract(deltaTracker, camera, partialTick);
+            if (terrain == null) {
+                destExtractor.extract(deltaTracker, camera, partialTick);
+            }
+            else {
+                terrain.updates.extract(() -> destExtractor.extract(deltaTracker, camera, partialTick));
+            }
 
             // Portal views must not consume/fire the player's spawn-chunk loading callback
             gameRenderer.gameRenderState().levelRenderState.playerCompiledSectionCallback = null;
