@@ -217,7 +217,7 @@ public class ClientPortalWandPortalCopy {
         if (status instanceof Status_SelectPortal statusSelectPortal) {
             // cut the portal
             if (statusSelectPortal.selectedPortalId != null) {
-                Portal portal = WandUtil.getClientPortalByUUID(statusSelectPortal.selectedPortalId);
+                Portal portal = ClientWandUtil.getClientPortalByUUID(statusSelectPortal.selectedPortalId);
                 if (portal != null) {
                     status = new Status_PlacingPortal(
                         new PlacementRequirement(portal.getWidth(), portal.getHeight()),
@@ -244,7 +244,7 @@ public class ClientPortalWandPortalCopy {
         if (status instanceof Status_SelectPortal statusSelectPortal) {
             // copy the portal
             if (statusSelectPortal.selectedPortalId != null) {
-                Portal portal = WandUtil.getClientPortalByUUID(statusSelectPortal.selectedPortalId);
+                Portal portal = ClientWandUtil.getClientPortalByUUID(statusSelectPortal.selectedPortalId);
                 if (portal != null) {
                     status = new Status_PlacingPortal(
                         new PlacementRequirement(portal.getWidth(), portal.getHeight()),

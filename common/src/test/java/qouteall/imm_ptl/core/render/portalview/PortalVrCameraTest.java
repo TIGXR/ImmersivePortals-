@@ -41,6 +41,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PortalVrCameraTest {
 
     @Test
+    void scaledTeleportCanUpdateBothCameraEyeHeights() throws IOException {
+        ClassNode mixin = readClassNode("qouteall/imm_ptl/core/mixin/client/render/MixinCamera_Portal.class");
+        assertTrue(mixin.interfaces.contains("qouteall/imm_ptl/core/ducks/IECamera"),
+            "ScaleUtils uses IECamera on the main camera during a scaled teleport");
+
+        ClassNode camera = readClassNode("net/minecraft/client/Camera.class");
+        for (String field : List.of("eyeHeight", "eyeHeightOld")) {
+            assertTrue(camera.fields.stream().anyMatch(f -> f.name.equals(field) && f.desc.equals("F")));
+            assertTrue(mixin.fields.stream().anyMatch(f -> f.name.equals(field) && f.desc.equals("F")));
+        }
+    }
+
+    @Test
     void cameraPortalMixinRunsBeforeDefaultPriorityVrMixinsAndInterceptsGetViewRotationMatrix() throws IOException {
         ClassNode mixinNode = readClassNode("qouteall/imm_ptl/core/mixin/client/render/MixinCamera_Portal.class");
         Map<String, Object> mixinAnn = getAnnotationValues(

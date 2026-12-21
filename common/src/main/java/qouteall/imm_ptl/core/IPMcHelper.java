@@ -1,7 +1,6 @@
 package qouteall.imm_ptl.core;
 
 import io.netty.buffer.Unpooled;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.FriendlyByteBuf;
@@ -175,7 +174,7 @@ public class IPMcHelper {
      */
     public static <T> T withSwitchedContext(Level world, Supplier<T> func) {
         if (world.isClientSide()) {
-            return ClientWorldLoader.withSwitchedWorld((ClientLevel) world, func);
+            return ClientOnly.withSwitchedWorld(world, func);
         }
         else {
             return func.get();
@@ -307,7 +306,20 @@ public class IPMcHelper {
     }
     
     public static boolean isNvidiaVideocard() {
-        return com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().vendorName().toLowerCase().contains("nvidia");
+        return ClientOnly.isNvidiaVideocard();
+    }
+
+    private static final class ClientOnly {
+        private static <T> T withSwitchedWorld(Level world, Supplier<T> func) {
+            return ClientWorldLoader.withSwitchedWorld(
+                (net.minecraft.client.multiplayer.ClientLevel) world, func
+            );
+        }
+
+        private static boolean isNvidiaVideocard() {
+            return com.mojang.blaze3d.systems.RenderSystem.getDevice()
+                .getDeviceInfo().vendorName().toLowerCase().contains("nvidia");
+        }
     }
     
     public static FriendlyByteBuf bytesToBuf(byte[] packetBytes) {

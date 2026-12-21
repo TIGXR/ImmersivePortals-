@@ -1,8 +1,6 @@
 package qouteall.imm_ptl.core.portal;
 
 import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -196,37 +194,23 @@ public class EndPortalEntity extends Portal {
         super.tick();
         
         if (level().isClientSide()) {
-            tickClient();
+            ClientOnly.tickClient(this);
         }
     }
     
-    private void tickClient() {
-        if (isViewBoxPortal()) {
-            LocalPlayer player = Minecraft.getInstance().player;
-            if (player == null) {
-                return;
-            }
-            
-            if (getPortalShape() instanceof BoxPortalShape) {
-                Vec3 cameraPosVec = player.getEyePosition(1);
-                double dist = this.getDistanceToNearestPointInPortal(cameraPosVec);
-                if (dist < 1 && isInBoxPortalTeleportataionRange(cameraPosVec)) {
-//                    double mul = Math.min(dist / 2, 0.1);
-                    double mul = 0.5;
-                    player.setDeltaMovement(
-                        player.getDeltaMovement().x * mul,
-                        player.getDeltaMovement().y * mul,
-                        player.getDeltaMovement().z * mul
-                    );
+    private static final class ClientOnly {
+        private static void tickClient(EndPortalEntity self) {
+            if (self.isViewBoxPortal()) {
+                net.minecraft.client.player.LocalPlayer player = net.minecraft.client.Minecraft.getInstance().player;
+                if (player == null) {
+                    return;
                 }
-            }
-            else if (getNormal().y > 0.5) {
-                // legacy behavior
-                if (((IEEntity) player).ip_getCollidingPortal() == this) {
+
+                if (self.getPortalShape() instanceof BoxPortalShape) {
                     Vec3 cameraPosVec = player.getEyePosition(1);
-                    double dist = this.getDistanceToNearestPointInPortal(cameraPosVec);
-                    if (dist < 1) {
-                        double mul = dist / 2 + 0.1;
+                    double dist = self.getDistanceToNearestPointInPortal(cameraPosVec);
+                    if (dist < 1 && self.isInBoxPortalTeleportataionRange(cameraPosVec)) {
+                        double mul = 0.5;
                         player.setDeltaMovement(
                             player.getDeltaMovement().x * mul,
                             player.getDeltaMovement().y * mul,
@@ -234,8 +218,23 @@ public class EndPortalEntity extends Portal {
                         );
                     }
                 }
+                else if (self.getNormal().y > 0.5) {
+                    // legacy behavior
+                    if (((IEEntity) player).ip_getCollidingPortal() == self) {
+                        Vec3 cameraPosVec = player.getEyePosition(1);
+                        double dist = self.getDistanceToNearestPointInPortal(cameraPosVec);
+                        if (dist < 1) {
+                            double mul = dist / 2 + 0.1;
+                            player.setDeltaMovement(
+                                player.getDeltaMovement().x * mul,
+                                player.getDeltaMovement().y * mul,
+                                player.getDeltaMovement().z * mul
+                            );
+                        }
+                    }
+                }
+                self.setFuseView(true);
             }
-            setFuseView(true);
         }
     }
     

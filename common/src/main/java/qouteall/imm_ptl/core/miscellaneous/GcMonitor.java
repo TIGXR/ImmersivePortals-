@@ -3,10 +3,8 @@ package qouteall.imm_ptl.core.miscellaneous;
 import com.mojang.logging.LogUtils;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
-import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.IPMcHelper;
 import qouteall.imm_ptl.core.commands.PortalDebugCommands;
@@ -38,26 +36,7 @@ public class GcMonitor {
     private static long lastLongPauseTime = 0;
     
     public static void initClient() {
-        IPGlobal.PRE_GAME_RENDER_EVENT.register(GcMonitor::update);
-        
-        long maxMemory = Runtime.getRuntime().maxMemory();
-        long maxMemoryMB = PortalDebugCommands.toMiB(maxMemory);
-        if (maxMemoryMB <= 2048) {
-            IPGlobal.CLIENT_TASK_LIST.addTask(MyTaskList.withDelayCondition(
-                () -> Minecraft.getInstance().level == null,
-                MyTaskList.oneShotTask(() -> {
-                    if (IPConfig.getConfig().shouldDisplayWarning("low_max_memory")) {
-                        CHelper.printChat(
-                            Component.translatable("imm_ptl.low_max_memory", maxMemoryMB)
-                                .withStyle(ChatFormatting.RED)
-                                .append(
-                                    IPMcHelper.getDisableWarningText("low_max_memory")
-                                )
-                        );
-                    }
-                })
-            ));
-        }
+        ClientOnly.initClient();
     }
     
     public static void initCommon() {
@@ -111,7 +90,7 @@ public class GcMonitor {
                 // show message the second time
                 
                 if (!O_O.isDedicatedServer()) {
-                    informMemoryNotEnoughClient();
+                    ClientOnly.informMemoryNotEnoughClient();
                 }
             }
             
@@ -140,14 +119,39 @@ public class GcMonitor {
         }
     }
     
-    private static void informMemoryNotEnoughClient() {
-        Minecraft client = Minecraft.getInstance();
-        if (client.player != null) {
-            if (client.player.tickCount > 40) {
-                if (MESSAGE_LIMIT.tryDecrement()) {
-                    CHelper.printChat(
-                        Component.translatable("imm_ptl.memory_not_enough")
-                    );
+    private static final class ClientOnly {
+        private static void initClient() {
+            IPGlobal.PRE_GAME_RENDER_EVENT.register(GcMonitor::update);
+
+            long maxMemory = Runtime.getRuntime().maxMemory();
+            long maxMemoryMB = PortalDebugCommands.toMiB(maxMemory);
+            if (maxMemoryMB <= 2048) {
+                IPGlobal.CLIENT_TASK_LIST.addTask(MyTaskList.withDelayCondition(
+                    () -> net.minecraft.client.Minecraft.getInstance().level == null,
+                    MyTaskList.oneShotTask(() -> {
+                        if (IPConfig.getConfig().shouldDisplayWarning("low_max_memory")) {
+                            qouteall.imm_ptl.core.CHelper.printChat(
+                                Component.translatable("imm_ptl.low_max_memory", maxMemoryMB)
+                                    .withStyle(ChatFormatting.RED)
+                                    .append(
+                                        IPMcHelper.getDisableWarningText("low_max_memory")
+                                    )
+                            );
+                        }
+                    })
+                ));
+            }
+        }
+
+        private static void informMemoryNotEnoughClient() {
+            net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
+            if (client.player != null) {
+                if (client.player.tickCount > 40) {
+                    if (MESSAGE_LIMIT.tryDecrement()) {
+                        qouteall.imm_ptl.core.CHelper.printChat(
+                            Component.translatable("imm_ptl.memory_not_enough")
+                        );
+                    }
                 }
             }
         }

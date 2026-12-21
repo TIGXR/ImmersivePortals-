@@ -1,15 +1,11 @@
 package qouteall.imm_ptl.core.platform_specific;
 
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import org.apache.commons.lang3.Validate;
 import qouteall.imm_ptl.core.McHelper;
-import qouteall.imm_ptl.core.teleportation.ClientTeleportationManager;
 import qouteall.imm_ptl.core.teleportation.ServerTeleportationManager;
 import qouteall.q_misc_util.Helper;
 
@@ -62,16 +58,22 @@ public class RequiemCompat {
             return;
         }
         
-        LocalPlayer player = Minecraft.getInstance().player;
-        Mob possessedEntity = getPossessedEntity(player);
-        if (possessedEntity != null) {
-            if (possessedEntity.level() != player.level()) {
-                Helper.LOGGER.info("Move Requiem Possessed Entity at Client");
-                ClientTeleportationManager.moveClientEntityAcrossDimension(
-                    possessedEntity,
-                    ((ClientLevel) player.level()),
-                    player.position()
-                );
+        ClientOnly.onPlayerTeleportedClient();
+    }
+
+    private static final class ClientOnly {
+        private static void onPlayerTeleportedClient() {
+            net.minecraft.client.player.LocalPlayer player = net.minecraft.client.Minecraft.getInstance().player;
+            Mob possessedEntity = getPossessedEntity(player);
+            if (possessedEntity != null) {
+                if (possessedEntity.level() != player.level()) {
+                    Helper.LOGGER.info("Move Requiem Possessed Entity at Client");
+                    qouteall.imm_ptl.core.teleportation.ClientTeleportationManager.moveClientEntityAcrossDimension(
+                        possessedEntity,
+                        ((net.minecraft.client.multiplayer.ClientLevel) player.level()),
+                        player.position()
+                    );
+                }
             }
         }
     }

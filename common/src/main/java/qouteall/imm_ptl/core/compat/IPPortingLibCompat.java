@@ -2,7 +2,6 @@ package qouteall.imm_ptl.core.compat;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
-import net.minecraft.client.Minecraft;
 import qouteall.imm_ptl.core.ducks.IEFrameBuffer;
 import qouteall.q_misc_util.Helper;
 
