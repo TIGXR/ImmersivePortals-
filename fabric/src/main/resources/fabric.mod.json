@@ -4,7 +4,7 @@
   "provides": ["iportal", "imm_ptl_core", "immersive_portals_core"],
   "version": "${version}",
   "name": "Immersive Portals Continued",
-  "description": "See through portals and travel between dimensions seamlessly. Continued Minecraft 26.4 port based on the work of qouteall and the iPortal team.",
+  "description": "See through portals and travel between dimensions seamlessly. Continued Minecraft 26.4.1 port based on the work of qouteall and the iPortal team.",
   "authors": [
     "TIGXR Labs"
   ],
@@ -12,6 +12,7 @@
     "qouteall (Original Author)",
     "iPortalTeam",
     "Dynamotivation",
+    "CaseBacon",
     "Kurokekkon"
   ],
   "contact": {
@@ -49,8 +50,8 @@
   ],
   "depends": {
     "fabricloader": ">=0.20.1",
-    "fabric-api": ">=0.169.2",
-    "minecraft": "~26.4",
+    "fabric-api": ">=0.169.5",
+    "minecraft": "~26.4.1",
     "java": ">=25",
     "dimlib": "*"
   },

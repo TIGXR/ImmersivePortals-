@@ -158,12 +158,12 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
         )
     )
     private void ip_onBeforeExtract(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
-        if (minecraft.isGameLoadFinished() && advanceGameTime && minecraft.level != null && minecraft.player != null) {
-            // portal wand wireframes (vanilla gizmos, drawn with the level)
-            qouteall.imm_ptl.peripheral.wand.PortalWandItem.renderMarkingGizmos(mainCamera);
-        }
         if (minecraft.isGameLoadFinished() && advanceGameTime && minecraft.level != null) {
             PortalViewRenderer.onBeforeExtract((GameRenderer) (Object) this, deltaTracker);
+            // Portal views can drain the gizmo collector. Submit only for the main level, with this frame's time.
+            if (minecraft.player != null) {
+                qouteall.imm_ptl.peripheral.wand.PortalWandClient.renderMarkingGizmos(mainCamera);
+            }
         }
     }
 

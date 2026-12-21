@@ -3,10 +3,6 @@ package qouteall.imm_ptl.core.platform_specific;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.serialization.Codec;
 import net.fabricmc.api.EnvType;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -21,8 +17,6 @@ import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.Version;
 import net.fabricmc.loader.api.VersionParsingException;
 import net.fabricmc.loader.impl.util.version.SemanticVersionImpl;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.commands.arguments.SerializableArgument;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.Registry;
@@ -42,7 +36,6 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.McHelper;
-import qouteall.imm_ptl.core.commands.ClientDebugCommand;
 import qouteall.imm_ptl.core.network.ImmPtlNetworkConfig;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.q_misc_util.Helper;
@@ -222,12 +215,12 @@ public class FabricIPPlatform implements IPPlatform {
 
     @Override
     public void postClientChunkLoadEvent(LevelChunk chunk) {
-        ClientChunkEvents.CHUNK_LOAD.invoker().onChunkLoad((ClientLevel) chunk.getLevel(), chunk);
+        FabricIPPlatformClient.postClientChunkLoadEvent(chunk);
     }
 
     @Override
     public void postClientChunkUnloadEvent(LevelChunk chunk) {
-        ClientChunkEvents.CHUNK_UNLOAD.invoker().onChunkUnload((ClientLevel) chunk.getLevel(), chunk);
+        FabricIPPlatformClient.postClientChunkUnloadEvent(chunk);
     }
 
     @Override
@@ -259,7 +252,7 @@ public class FabricIPPlatform implements IPPlatform {
 
     @Override
     public Packet<ServerCommonPacketListener> createC2SPacket(CustomPacketPayload payload) {
-        return ClientPlayNetworking.createServerboundPacket(payload);
+        return FabricIPPlatformClient.createC2SPacket(payload);
     }
 
     @Override
@@ -272,9 +265,10 @@ public class FabricIPPlatform implements IPPlatform {
         ServerTickEvents.END_SERVER_TICK.register(listener::accept);
     }
 
+    @SuppressWarnings({"rawtypes", "unchecked"})
     @Override
-    public void registerEndClientTick(Consumer<Minecraft> listener) {
-        ClientTickEvents.END_CLIENT_TICK.register(listener::accept);
+    public void registerEndClientTick(Consumer listener) {
+        FabricIPPlatformClient.registerEndClientTick(listener);
     }
 
     @Override
@@ -301,9 +295,7 @@ public class FabricIPPlatform implements IPPlatform {
 
     @Override
     public void registerClientDebugCommand() {
-        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
-            ClientDebugCommand.register(dispatcher, (src, msg) -> src.sendFeedback(msg))
-        );
+        FabricIPPlatformClient.registerClientDebugCommand();
     }
 
     @Override

@@ -136,7 +136,7 @@ jar {
             'Specification-Title'    : 'immersive_portals',
             'Specification-Vendor'   : 'TIGXR Labs',
             'Specification-Version'  : '1',
-            'Implementation-Title'   : 'Immersive Portals',
+            'Implementation-Title'   : 'Immersive Portals Continued',
             'Implementation-Version' : project.version,
             'Implementation-Vendor'  : 'TIGXR Labs',
             'MixinConfigs'           : 'imm_ptl_peripheral.mixins.json,imm_ptl.mixins.json,imm_ptl_compat.mixins.json,q_misc_util.mixins.json'

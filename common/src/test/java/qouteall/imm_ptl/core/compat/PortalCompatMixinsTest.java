@@ -544,7 +544,7 @@ class PortalCompatMixinsTest {
     }
 
     @Test
-    void matchesLiveMinecraft26_3ContractsAndRenderPearlShaders() throws IOException {
+    void matchesLiveMinecraftContractsAndRenderPearlShaders() throws IOException {
         assertTrue(
             IPCompatMixinPlugin.matchesIrisLevelExtractor(
                 readClassNode("net/minecraft/client/renderer/extract/LevelExtractor.class")
@@ -610,27 +610,27 @@ class PortalCompatMixinsTest {
             assertTrue(IPCompatMixinPlugin.matchesIrisShaderCreator(candidate), "Expected ShaderCreator match for " + createDesc);
         }
 
-        // Verify live Iris 1.12.3+26.4 & Sodium 0.9.4+26.4 classes on test classpath match IPCompatMixinPlugin
+        // Verify live Iris 1.12.5+26.4.1 & Sodium 0.9.4+26.4 classes on test classpath match IPCompatMixinPlugin
         assertTrue(
             IPCompatMixinPlugin.matchesIrisShaderCreator(
                 readClassNode("net/irisshaders/iris/pipeline/programs/ShaderCreator.class")
             ),
-            "IPCompatMixinPlugin.matchesIrisShaderCreator must match live Iris 1.12.3+26.4 ShaderCreator"
+            "IPCompatMixinPlugin.matchesIrisShaderCreator must match live Iris 1.12.5+26.4.1 ShaderCreator"
         );
         ClassNode liveCommonUniforms = readClassNode("net/irisshaders/iris/uniforms/CommonUniforms.class");
         assertTrue(
             IPCompatMixinPlugin.matchesIrisCommonUniforms(liveCommonUniforms),
-            "IPCompatMixinPlugin.matchesIrisCommonUniforms must match live Iris 1.12.3+26.4 CommonUniforms"
+            "IPCompatMixinPlugin.matchesIrisCommonUniforms must match live Iris 1.12.5+26.4.1 CommonUniforms"
         );
         assertTrue(
             IPCompatMixinPlugin.isIrisFrameUniformsContract(liveCommonUniforms),
-            "Live Iris 1.12.3+26.4 CommonUniforms must use FrameUniforms contract"
+            "Live Iris 1.12.5+26.4.1 CommonUniforms must use FrameUniforms contract"
         );
         assertTrue(
             IPCompatMixinPlugin.matchesIrisRenderingPipeline(
                 readClassNode("net/irisshaders/iris/pipeline/IrisRenderingPipeline.class")
             ),
-            "IPCompatMixinPlugin.matchesIrisRenderingPipeline must match live Iris 1.12.3+26.4 IrisRenderingPipeline"
+            "IPCompatMixinPlugin.matchesIrisRenderingPipeline must match live Iris 1.12.5+26.4.1 IrisRenderingPipeline"
         );
         assertTrue(
             IPCompatMixinPlugin.matchesSodiumWorldRenderer(
@@ -643,7 +643,7 @@ class PortalCompatMixinsTest {
                 readClassNode("net/minecraft/client/renderer/extract/LevelExtractor.class"),
                 readClassNode("net/caffeinemc/mods/sodium/client/world/LevelRendererExtension.class")
             ),
-            "IPCompatMixinPlugin.matchesSodiumLevelExtractor must match live MC 26.4 + Sodium 0.9.4"
+            "IPCompatMixinPlugin.matchesSodiumLevelExtractor must match live MC 26.4.1 + Sodium 0.9.4"
         );
 
         // MC 26.3 moved getViewBlockingState to LevelExtractor and InterpolationHandler became an interface

@@ -10,7 +10,7 @@ displayName = "Immersive Portals Continued"
 displayURL = "https://labs.tigxr.com/wiki/immersive-portals/"
 logoFile = "assets/immersive_portals/icon.png"
 authors = "TIGXR Labs"
-credits = "qouteall (Original Author), iPortalTeam, Dynamotivation, Kurokekkon"
+credits = "qouteall (Original Author), iPortalTeam, Dynamotivation, CaseBacon, Kurokekkon"
 description = '''
 See through portals and travel between dimensions seamlessly.
 Continued Minecraft ${minecraft_version} port based on the work of qouteall and the iPortal team.
@@ -34,14 +34,14 @@ file = "META-INF/accesstransformer.cfg"
 [[dependencies.immersive_portals]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.4.0.0-beta,)"
+versionRange = "[26.4.1.0-beta,)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.immersive_portals]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.4,26.5)"
+versionRange = "[${minecraft_version},26.5)"
 ordering = "NONE"
 side = "BOTH"
 

@@ -28,7 +28,9 @@ tasks.named('processResources', ProcessResources) {
     inputs.property 'version', ver
 
     filesMatching('fabric.mod.json') {
-        expand 'version': ver
+        expand(['version': ver]) {
+            escapeBackslash = true
+        }
     }
 }
 

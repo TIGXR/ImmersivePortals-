@@ -104,6 +104,7 @@
     "client.render.MixinLevelExtractor_CrossPortal",
     "client.render.MixinGameRenderer_Portal",
     "client.render.MixinLevelRenderer_Portal",
+    "client.render.MixinSectionOcclusionGraph",
     "client.render.MixinMappableRingBuffer",
     "client.render.MixinScreenEffectRenderer",
     "client.render.isometric.MixinGameRenderer_Isometric",

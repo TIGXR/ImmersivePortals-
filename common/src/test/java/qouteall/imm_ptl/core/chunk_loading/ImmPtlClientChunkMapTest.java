@@ -18,6 +18,53 @@ import static org.junit.jupiter.api.Assertions.*;
 class ImmPtlClientChunkMapTest {
 
     @Test
+    void portalExtractionDoesNotConsumePlayerOrSiblingChunkChanges() {
+        var streams = new ImmPtlClientChunkMap.UpdateStreams();
+        var main = streams.extracting;
+        long chunk = ChunkPos.pack(64, 0);
+        long section = SectionPos.asLong(64, 13, 0);
+        try (var portal = new ImmPtlClientChunkMap.PortalUpdates(streams, List.of());
+             var sibling = new ImmPtlClientChunkMap.PortalUpdates(streams, List.of())) {
+            for (var updates : streams.all) {
+                updates.onChunkAdded(64, 0, 13, new boolean[]{true});
+            }
+            portal.extract(() -> {
+                var first = streams.extracting;
+                assertNotSame(main, first);
+                assertTrue(first.addedLoadedChunks().contains(chunk));
+                first.flip();
+                assertTrue(first.addedLoadedChunks().isEmpty());
+                sibling.extract(() -> {
+                    assertTrue(streams.extracting.addedEmptySections().contains(section));
+                    streams.extracting.flip();
+                });
+                assertSame(first, streams.extracting);
+            });
+            assertSame(main, streams.extracting);
+            assertTrue(main.addedLoadedChunks().contains(chunk));
+            assertTrue(main.addedEmptySections().contains(section));
+            for (var updates : streams.all) updates.onChunkRemoved(64, 0, 13, 1);
+            main.flip();
+            portal.extract(() -> assertTrue(streams.extracting.removedLoadedChunks().contains(chunk)));
+        }
+        assertEquals(List.of(main), streams.all);
+    }
+
+    @Test
+    void failedPortalExtractionRestoresPlayerTracking() {
+        var streams = new ImmPtlClientChunkMap.UpdateStreams();
+        var main = streams.extracting;
+        try (var portal = new ImmPtlClientChunkMap.PortalUpdates(streams, List.of())) {
+            assertThrows(IllegalStateException.class, () -> portal.extract(() -> {
+                streams.extracting.flip();
+                throw new IllegalStateException("failed view");
+            }));
+            assertSame(main, streams.extracting);
+        }
+        assertEquals(List.of(main), streams.all);
+    }
+
+    @Test
     void overridesAllMinecraft26_2ClientChunkCacheUpdateTrackingMethods() throws NoSuchMethodException {
         Class<?> clazz = ImmPtlClientChunkMap.class;
         List<Method> required = List.of(

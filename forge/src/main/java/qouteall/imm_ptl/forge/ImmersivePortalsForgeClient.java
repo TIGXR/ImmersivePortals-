@@ -1,7 +1,9 @@
 package qouteall.imm_ptl.forge;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.debug.DebugScreenEntries;
+import net.minecraft.client.core.registries.ClientRegistries;
+import net.minecraft.client.gui.components.debug.DebugGroups;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.PacketProcessor;
@@ -17,7 +19,7 @@ import org.jetbrains.annotations.Nullable;
 import net.minecraftforge.client.ConfigScreenHandler;
 import net.minecraftforge.client.event.AddGuiOverlayLayersEvent;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.client.event.EntityRenderersEvent;
+import net.minecraftforge.registries.RegisterEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.network.CustomPayloadEvent;
@@ -66,8 +68,8 @@ public final class ImmersivePortalsForgeClient {
     public static void init(FMLJavaModLoadingContext context) {
         FMLClientSetupEvent.getBus(context.getModBusGroup())
             .addListener(ImmersivePortalsForgeClient::onClientSetup);
-        EntityRenderersEvent.RegisterRenderers.BUS
-            .addListener(ImmersivePortalsForgeClient::onRegisterRenderers);
+        RegisterEvent.getBus(context.getModBusGroup())
+            .addListener(ImmersivePortalsForgeClient::onRegisterClientRegistries);
         AddGuiOverlayLayersEvent.BUS
             .addListener(ImmersivePortalsForgeClient::onAddGuiOverlayLayers);
 
@@ -127,9 +129,12 @@ public final class ImmersivePortalsForgeClient {
                 action.run();
                 return;
             }
-            if (listener != null) {
+            if (listener instanceof PacketProcessor.Handler) {
                 try {
-                    scheduleOnPacketProcessor(processor, listener, payloadId, action);
+                    processor.scheduleIfPossible(
+                        (PacketListener & PacketProcessor.Handler) listener,
+                        new ClientPlayPayloadTaskPacket(payloadId, action)
+                    );
                 }
                 catch (RejectedExecutionException ignored) {
                     // Client is shutting down
@@ -138,17 +143,6 @@ public final class ImmersivePortalsForgeClient {
             }
         }
         fallbackEnqueue.run();
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static void scheduleOnPacketProcessor(
-        PacketProcessor processor,
-        PacketListener listener,
-        Identifier payloadId,
-        Runnable action
-    ) {
-        Packet<PacketListener> taskPacket = new ClientPlayPayloadTaskPacket(payloadId, action);
-        processor.scheduleIfPossible((PacketListener) listener, (Packet) taskPacket);
     }
 
     private record ClientPlayPayloadTaskPacket(Identifier payloadId, Runnable action)
@@ -196,20 +190,6 @@ public final class ImmersivePortalsForgeClient {
             ImplRemoteProcedureCall.initClient();
             MiscNetworking.initClient();
 
-            // Register F3 debug overlay entry directly (DebugScreenEntries.register is public in MC 26.x)
-            DebugScreenEntries.register(
-                Identifier.fromNamespaceAndPath("immersive_portals", "portal_debug"),
-                (displayer, level, clientChunk, serverChunk) -> {
-                    List<String> lines = RenderStates.collectDebugText();
-                    if (IPGlobal.moveDebugTextToTop) {
-                        lines.forEach(displayer::addPriorityLine);
-                    }
-                    else {
-                        lines.forEach(displayer::addLine);
-                    }
-                }
-            );
-
             if (IPPlatform.get().isModLoaded("sodium")) {
                 Helper.log("Sodium is present");
                 SodiumInterface.invoker = new SodiumInterface.OnSodiumPresent();
@@ -238,35 +218,51 @@ public final class ImmersivePortalsForgeClient {
         });
     }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        EntityType<?>[] portalTypes = new EntityType<?>[]{
-            Portal.ENTITY_TYPE,
-            NetherPortalEntity.ENTITY_TYPE,
-            EndPortalEntity.ENTITY_TYPE,
-            Mirror.ENTITY_TYPE,
-            BreakableMirror.ENTITY_TYPE,
-            GlobalTrackedPortal.ENTITY_TYPE,
-            WorldWrappingPortal.ENTITY_TYPE,
-            VerticalConnectingPortal.ENTITY_TYPE,
-            GeneralBreakablePortal.ENTITY_TYPE
-        };
-        for (EntityType<?> entityType : portalTypes) {
-            event.registerEntityRenderer(
-                (EntityType) entityType,
-                (EntityRendererProvider) PortalEntityRenderer.createProvider()
+    private static void onRegisterClientRegistries(RegisterEvent event) {
+        event.register(ClientRegistries.ENTITY_RENDERER, helper -> {
+            EntityType<?>[] portalTypes = new EntityType<?>[]{
+                Portal.ENTITY_TYPE,
+                NetherPortalEntity.ENTITY_TYPE,
+                EndPortalEntity.ENTITY_TYPE,
+                Mirror.ENTITY_TYPE,
+                BreakableMirror.ENTITY_TYPE,
+                GlobalTrackedPortal.ENTITY_TYPE,
+                WorldWrappingPortal.ENTITY_TYPE,
+                VerticalConnectingPortal.ENTITY_TYPE,
+                GeneralBreakablePortal.ENTITY_TYPE
+            };
+            for (EntityType<?> entityType : portalTypes) {
+                helper.register(
+                    BuiltInRegistries.ENTITY_TYPE.getKey(entityType),
+                    PortalEntityRenderer.createProvider()
+                );
+            }
+            helper.register(
+                BuiltInRegistries.ENTITY_TYPE.getKey(LoadingIndicatorEntity.entityType),
+                (EntityRendererProvider<LoadingIndicatorEntity>) LoadingIndicatorRenderer::new
             );
-        }
-        event.registerEntityRenderer(
-            LoadingIndicatorEntity.entityType,
-            LoadingIndicatorRenderer::new
+        });
+
+        event.register(ClientRegistries.DEBUG_SCREEN_ENTRY, helper ->
+            helper.register(
+                Identifier.fromNamespaceAndPath("immersive_portals", "portal_debug"),
+                (displayer, level, clientChunk, serverChunk) -> {
+                    List<String> lines = RenderStates.collectDebugText();
+                    if (IPGlobal.moveDebugTextToTop) {
+                        lines.forEach(displayer::addPriorityLine);
+                    }
+                    else {
+                        displayer.addToGroup(DebugGroups.MISC, lines);
+                    }
+                }
+            )
         );
     }
 
     private static void onAddGuiOverlayLayers(AddGuiOverlayLayersEvent event) {
         event.getLayeredDraw().add(
             Identifier.fromNamespaceAndPath("immersive_portals", "custom_text_overlay"),
-            CustomTextOverlay::render
+            (graphics, delta) -> CustomTextOverlay.render(graphics)
         );
     }
 }

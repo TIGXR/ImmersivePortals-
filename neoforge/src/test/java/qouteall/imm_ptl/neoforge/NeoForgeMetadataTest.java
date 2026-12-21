@@ -133,7 +133,7 @@ class NeoForgeMetadataTest {
     }
 
     @Test
-    void neoforgeAndDimlibVersionRangesAccept26_4BetaReleases() throws Exception {
+    void neoforgeAndDimlibVersionRangesAccept26_4_1BetaReleases() throws Exception {
         Pattern nfRangePattern = Pattern.compile(
             "modId\\s*=\\s*\"neoforge\"[\\s\\S]*?versionRange\\s*=\\s*\"([^\"]+)\""
         );
@@ -156,20 +156,20 @@ class NeoForgeMetadataTest {
             assertTrue(m.find(), "Missing neoforge dependency versionRange in " + entry[0]);
             VersionRange range = VersionRange.createFromVersionSpec(m.group(1));
             assertTrue(
-                range.containsVersion(new DefaultArtifactVersion("26.4.0.0-beta")),
-                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.0.0-beta"
+                range.containsVersion(new DefaultArtifactVersion("26.4.1.0-beta")),
+                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.1.0-beta"
             );
             assertTrue(
-                range.containsVersion(new DefaultArtifactVersion("26.4.0.12-beta")),
-                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.0.12-beta"
+                range.containsVersion(new DefaultArtifactVersion("26.4.1.1-beta")),
+                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.1.1-beta"
             );
             assertTrue(
-                range.containsVersion(new DefaultArtifactVersion("26.4.0")),
-                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.0"
+                range.containsVersion(new DefaultArtifactVersion("26.4.1")),
+                entry[0] + " neoforge versionRange " + m.group(1) + " must accept 26.4.1"
             );
             assertFalse(
-                range.containsVersion(new DefaultArtifactVersion("26.3.0.119")),
-                entry[0] + " neoforge versionRange " + m.group(1) + " must reject 26.3.0.119"
+                range.containsVersion(new DefaultArtifactVersion("26.4.0.34-beta")),
+                entry[0] + " neoforge versionRange " + m.group(1) + " must reject 26.4.0.34-beta"
             );
         }
     }

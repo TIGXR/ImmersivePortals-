@@ -1,16 +1,16 @@
 modLoader = "javafml"
-loaderVersion = "[66,)"
+loaderVersion = "[68,)"
 license = "Apache-2.0"
 issueTrackerURL = "https://discord.gg/jbpVurfmjn"
 
 [[mods]]
 modId = "immersive_portals"
 version = "${version}"
-displayName = "Immersive Portals"
+displayName = "Immersive Portals Continued"
 displayURL = "https://labs.tigxr.com/wiki/immersive-portals/"
 logoFile = "assets/immersive_portals/icon.png"
 authors = "TIGXR Labs"
-credits = "qouteall (Original Author), iPortalTeam, Dynamotivation, Kurokekkon"
+credits = "qouteall (Original Author), iPortalTeam, Dynamotivation, CaseBacon, Kurokekkon"
 description = '''
 See through portals and travel between dimensions seamlessly.
 Continued Minecraft ${minecraft_version} port based on the work of qouteall and the iPortal team.
@@ -19,14 +19,14 @@ Continued Minecraft ${minecraft_version} port based on the work of qouteall and 
 [[dependencies.immersive_portals]]
 modId = "forge"
 mandatory = true
-versionRange = "[66,)"
+versionRange = "[68,)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.immersive_portals]]
 modId = "minecraft"
 mandatory = true
-versionRange = "[26.3,26.4)"
+versionRange = "[${minecraft_version},26.5)"
 ordering = "NONE"
 side = "BOTH"
 

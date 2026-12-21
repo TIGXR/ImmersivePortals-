@@ -5,7 +5,6 @@ import com.mojang.logging.LogUtils;
 import com.mojang.serialization.Codec;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -31,13 +30,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import qouteall.dimlib.api.DimensionAPI;
-import qouteall.imm_ptl.core.CHelper;
-import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.IPCGlobal;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.api.PortalAPI;
-import qouteall.imm_ptl.core.ducks.IEClientWorld;
 import qouteall.imm_ptl.core.network.ImmPtlNetworking;
 import qouteall.imm_ptl.core.platform_specific.O_O;
 import qouteall.imm_ptl.core.portal.Portal;
@@ -116,7 +112,7 @@ public class GlobalPortalStorage extends SavedData {
         });
         
         if (!O_O.isDedicatedServer()) {
-            initClient();
+            ClientOnly.initClient();
         }
     }
     
@@ -163,20 +159,6 @@ public class GlobalPortalStorage extends SavedData {
         }
         catch (Exception e) {
             LOGGER.error("Failed to migrate the global portal data of {}", world.dimension().identifier(), e);
-        }
-    }
-    
-    private static void initClient() {
-        IPCGlobal.CLIENT_CLEANUP_EVENT.register(GlobalPortalStorage::onClientCleanup);
-    }
-    
-    private static void onClientCleanup() {
-        if (ClientWorldLoader.getIsInitialized()) {
-            for (ClientLevel clientWorld : ClientWorldLoader.getClientWorlds()) {
-                for (Portal globalPortal : getGlobalPortals(clientWorld)) {
-                    globalPortal.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
-                }
-            }
         }
     }
     
@@ -383,28 +365,7 @@ public class GlobalPortalStorage extends SavedData {
     }
     
     public static void receiveGlobalPortalSync(ResourceKey<Level> dimension, CompoundTag compoundTag) {
-        ClientLevel world = ClientWorldLoader.getWorld(dimension);
-        
-        List<Portal> oldGlobalPortals = ((IEClientWorld) world).ip_getGlobalPortals();
-        if (oldGlobalPortals != null) {
-            for (Portal p : oldGlobalPortals) {
-                p.remove(Entity.RemovalReason.KILLED);
-            }
-        }
-        
-        List<Portal> newPortals = getPortalsFromTag(compoundTag, world);
-        for (Portal p : newPortals) {
-            p.myUnsetRemoved();
-            p.isGlobalPortal = true;
-            
-            Validate.isTrue(p.isPortalValid());
-            
-            ClientWorldLoader.getWorld(p.getDestDim());
-        }
-        
-        ((IEClientWorld) world).ip_setGlobalPortals(newPortals);
-        
-        LOGGER.info("Global Portals Updated {}", dimension.identifier());
+        ClientOnly.receiveGlobalPortalSync(dimension, compoundTag);
     }
     
     public static void convertNormalPortalIntoGlobalPortal(Portal portal) {
@@ -442,7 +403,7 @@ public class GlobalPortalStorage extends SavedData {
     public static List<Portal> getGlobalPortals(Level world) {
         List<Portal> result;
         if (world.isClientSide()) {
-            result = CHelper.getClientGlobalPortal(world);
+            result = ClientOnly.getClientGlobalPortals(world);
         }
         else if (world instanceof ServerLevel) {
             result = get(((ServerLevel) world)).data;
@@ -451,5 +412,51 @@ public class GlobalPortalStorage extends SavedData {
             result = null;
         }
         return result != null ? result : Collections.emptyList();
+    }
+
+    private static final class ClientOnly {
+        private static void initClient() {
+            IPCGlobal.CLIENT_CLEANUP_EVENT.register(ClientOnly::onClientCleanup);
+        }
+
+        private static void onClientCleanup() {
+            if (qouteall.imm_ptl.core.ClientWorldLoader.getIsInitialized()) {
+                for (net.minecraft.client.multiplayer.ClientLevel clientWorld : qouteall.imm_ptl.core.ClientWorldLoader.getClientWorlds()) {
+                    for (Portal globalPortal : getGlobalPortals(clientWorld)) {
+                        globalPortal.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+                    }
+                }
+            }
+        }
+
+        private static void receiveGlobalPortalSync(ResourceKey<Level> dimension, CompoundTag compoundTag) {
+            net.minecraft.client.multiplayer.ClientLevel world =
+                qouteall.imm_ptl.core.ClientWorldLoader.getWorld(dimension);
+
+            List<Portal> oldGlobalPortals = ((qouteall.imm_ptl.core.ducks.IEClientWorld) world).ip_getGlobalPortals();
+            if (oldGlobalPortals != null) {
+                for (Portal p : oldGlobalPortals) {
+                    p.remove(Entity.RemovalReason.KILLED);
+                }
+            }
+
+            List<Portal> newPortals = getPortalsFromTag(compoundTag, world);
+            for (Portal p : newPortals) {
+                p.myUnsetRemoved();
+                p.isGlobalPortal = true;
+
+                Validate.isTrue(p.isPortalValid());
+
+                qouteall.imm_ptl.core.ClientWorldLoader.getWorld(p.getDestDim());
+            }
+
+            ((qouteall.imm_ptl.core.ducks.IEClientWorld) world).ip_setGlobalPortals(newPortals);
+
+            LOGGER.info("Global Portals Updated {}", dimension.identifier());
+        }
+
+        private static List<Portal> getClientGlobalPortals(Level world) {
+            return qouteall.imm_ptl.core.CHelper.getClientGlobalPortal(world);
+        }
     }
 }

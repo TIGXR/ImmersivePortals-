@@ -1,5 +1,5 @@
 modLoader = "javafml"
-loaderVersion = "[66,)"
+loaderVersion = "[68,)"
 license = "CC0-1.0"
 issueTrackerURL = "https://github.com/iPortalTeam/DimLib/issues"
 
@@ -18,13 +18,13 @@ Also allows disabling the 'Experimental Settings not supported' warning screen.
 [[dependencies.dimlib]]
 modId = "forge"
 mandatory = true
-versionRange = "[66,)"
+versionRange = "[68,)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.dimlib]]
 modId = "minecraft"
 mandatory = true
-versionRange = "[26.3,26.4)"
+versionRange = "[${minecraft_version},26.5)"
 ordering = "NONE"
 side = "BOTH"

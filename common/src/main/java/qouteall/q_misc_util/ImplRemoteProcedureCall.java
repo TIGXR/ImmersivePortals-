@@ -9,7 +9,6 @@ import com.mojang.logging.LogUtils;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -384,9 +383,15 @@ public class ImplRemoteProcedureCall {
     }
     
     private static void clientTellFailure() {
-        Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(Component.literal(
-            "The client failed to process a packet from server. See the log for details."
-        ).withStyle(ChatFormatting.RED));
+        ClientOnly.tellFailure();
+    }
+
+    private static final class ClientOnly {
+        private static void tellFailure() {
+            net.minecraft.client.Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(Component.literal(
+                "The client failed to process a packet from server. See the log for details."
+            ).withStyle(ChatFormatting.RED));
+        }
     }
     
     private static void serverTellFailure(ServerPlayer player) {

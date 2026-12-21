@@ -32,6 +32,7 @@ import qouteall.imm_ptl.core.ducks.IEAbstractClientPlayer;
 import qouteall.imm_ptl.core.ducks.IEClientPlayNetworkHandler;
 import qouteall.imm_ptl.core.ducks.IEEntity;
 import qouteall.imm_ptl.core.ducks.IEGameRenderer;
+import qouteall.imm_ptl.core.ducks.IELevelExtractorPortal;
 import qouteall.imm_ptl.core.ducks.IEMinecraftClient;
 import qouteall.imm_ptl.core.ducks.IEParticleManager;
 import qouteall.imm_ptl.core.network.ImmPtlNetworking;
@@ -42,7 +43,6 @@ import qouteall.imm_ptl.core.portal.PortalExtension;
 import qouteall.imm_ptl.core.portal.animation.ClientPortalAnimationManagement;
 import qouteall.imm_ptl.core.portal.animation.StableClientTimer;
 import qouteall.imm_ptl.core.render.FrontClipping;
-import qouteall.imm_ptl.core.render.MyGameRenderer;
 import qouteall.imm_ptl.core.render.TransformationManager;
 import qouteall.imm_ptl.core.render.context_management.FogRendererContext;
 import qouteall.imm_ptl.core.render.context_management.RenderStates;
@@ -420,9 +420,16 @@ public class ClientTeleportationManager {
         isTeleportingTick = true;
         isTeleportingFrame = true;
         
-        MyGameRenderer.vanillaTerrainSetupOverride = 1;
+        refreshTerrainAfterTeleport(client);
     }
     
+    private static void refreshTerrainAfterTeleport(Minecraft client) {
+        // A portal can move the camera several chunks without changing its pitch or yaw.
+        // Re-cull before the first destination frame instead of waiting for the async graph update.
+        if (client.levelExtractor != null) {
+            ((IELevelExtractorPortal) client.levelExtractor).ip_invalidateFrustumCache();
+        }
+    }
     
     public static boolean isTeleportingFrequently() {
         return (tickTimeForTeleportation - lastTeleportGameTime <= 100) ||
@@ -450,7 +457,7 @@ public class ClientTeleportationManager {
         lastPlayerEyePos = null;
         
         RenderStates.updatePreRenderInfo(RenderStates.getPartialTick());
-        MyGameRenderer.vanillaTerrainSetupOverride = 1;
+        refreshTerrainAfterTeleport(client);
     }
     
     /**

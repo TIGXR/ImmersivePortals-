@@ -64,6 +64,29 @@ public class MixinIrisShaderCreator {
         require = 0,
         at = @At(
             value = "INVOKE",
+            target = "Lnet/irisshaders/iris/pipeline/transform/TransformPatcher;patchSodium(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lnet/irisshaders/iris/gl/blending/AlphaTest;Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Ljava/util/Set;ZZ)Ljava/util/Map;"
+        )
+    )
+    private static Map<PatchShaderType, String> ip_clipSodiumWithTranslucency(
+        String name, String vertex, String geometry, String tessControl, String tessEval, String fragment,
+        AlphaTest alpha, Object2ObjectMap<?, ?> textureMap, Set<String> textureOverrides, boolean shadow,
+        boolean translucent,
+        Operation<Map<PatchShaderType, String>> original,
+        @Local(argsOnly = true) ShaderKey shaderKey,
+        @Local(argsOnly = true, ordinal = 2) boolean isShadowPass
+    ) {
+        Map<PatchShaderType, String> result = original.call(
+            name, vertex, geometry, tessControl, tessEval, fragment, alpha, textureMap, textureOverrides, shadow, translucent
+        );
+        IrisPortalClipping.onShaderCreatorHooked();
+        return shadow || !ip_shouldClip(shaderKey, isShadowPass) ? result : IrisPortalClipping.patch(name, result);
+    }
+
+    @WrapOperation(
+        method = "create",
+        require = 0,
+        at = @At(
+            value = "INVOKE",
             target = "Lnet/irisshaders/iris/pipeline/transform/TransformPatcher;patchVanilla(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lnet/irisshaders/iris/gl/blending/AlphaTest;ZZZLnet/irisshaders/iris/gl/state/ShaderAttributeInputs;Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;Ljava/util/Set;)Ljava/util/Map;"
         )
     )

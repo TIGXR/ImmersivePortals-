@@ -69,9 +69,12 @@ public final class DimLibForgeClient {
                 action.run();
                 return;
             }
-            if (listener != null) {
+            if (listener instanceof PacketProcessor.Handler) {
                 try {
-                    scheduleOnPacketProcessor(processor, listener, payloadId, action);
+                    processor.scheduleIfPossible(
+                        (PacketListener & PacketProcessor.Handler) listener,
+                        new DimLibPlayPayloadTaskPacket(payloadId, action)
+                    );
                 }
                 catch (RejectedExecutionException ignored) {
                     // Client is shutting down
@@ -80,17 +83,6 @@ public final class DimLibForgeClient {
             }
         }
         fallbackEnqueue.run();
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static void scheduleOnPacketProcessor(
-        PacketProcessor processor,
-        PacketListener listener,
-        Identifier payloadId,
-        Runnable action
-    ) {
-        Packet<PacketListener> taskPacket = new DimLibPlayPayloadTaskPacket(payloadId, action);
-        processor.scheduleIfPossible((PacketListener) listener, (Packet) taskPacket);
     }
 
     private record DimLibPlayPayloadTaskPacket(Identifier payloadId, Runnable action)

@@ -3,6 +3,7 @@ package qouteall.imm_ptl.core;
 import net.minecraft.client.Minecraft;
 import qouteall.imm_ptl.core.collision.CollisionHelper;
 import qouteall.imm_ptl.core.compat.IPFlywheelCompat;
+import qouteall.imm_ptl.core.compat.IPPortingLibCompat;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 import qouteall.imm_ptl.core.miscellaneous.DubiousThings;
 import qouteall.imm_ptl.core.miscellaneous.GcMonitor;
@@ -71,6 +72,7 @@ public class IPModMainClient {
         IPCGlobal.CLIENT_CLEANUP_EVENT.register(qouteall.imm_ptl.core.render.portalview.PortalViewRenderer::cleanUp);
         
         IPFlywheelCompat.init();
+        IPPortingLibCompat.init();
     
         GuiPortalRendering._init();
         

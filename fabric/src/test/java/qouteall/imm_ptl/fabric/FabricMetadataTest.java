@@ -61,7 +61,7 @@ class FabricMetadataTest {
             assertEquals(DISCORD_URL, modmenuDiscord);
 
             JsonObject depends = root.getAsJsonObject("depends");
-            assertEquals("~26.4", depends.get("minecraft").getAsString());
+            assertEquals("~26.4.1", depends.get("minecraft").getAsString());
             assertFalse(depends.has("cloth-config"), "Fabric 26.4 must not require external Cloth Config (bundled via JiJ with IPVanillaConfigScreen fallback)");
             assertFalse(depends.has("cloth-config2"), "Fabric 26.4 must not require external cloth-config2");
         }

@@ -89,7 +89,7 @@ class ForgeMetadataTest {
             assertNotNull(is, "META-INF/accesstransformer.cfg must exist on classpath");
             String raw = new String(is.readAllBytes(), StandardCharsets.UTF_8);
             assertTrue(raw.contains("public net.minecraft.server.MinecraftServer storageSource"));
-            assertTrue(raw.contains("public-f net.minecraft.client.renderer.SkyRenderer renderTarget"));
+            assertTrue(raw.contains("public net.minecraft.client.renderer.pipeline.RenderPipelines GLOBALS_SNIPPET"));
             assertTrue(raw.contains("public net.minecraft.client.multiplayer.ClientChunkCache storage"));
         }
     }
@@ -194,7 +194,12 @@ class ForgeMetadataTest {
         List<String> executedOrder = new ArrayList<>();
         AtomicInteger fallbackCount = new AtomicInteger();
 
-        PacketListener dummyListener = new PacketListener() {
+        class PlayListener implements PacketListener, PacketProcessor.Handler {
+            @Override
+            public void onPacketError(Packet<?> packet, Exception cause) {
+                throw new AssertionError("Queued packet failed", cause);
+            }
+
             @Override
             public PacketFlow flow() {
                 return PacketFlow.CLIENTBOUND;
@@ -213,7 +218,8 @@ class ForgeMetadataTest {
             public boolean isAcceptingMessages() {
                 return true;
             }
-        };
+        }
+        var dummyListener = new PlayListener();
 
         try (PacketProcessor processor = new PacketProcessor(Thread.currentThread())) {
             Thread nettyThread = new Thread(() -> {
@@ -231,7 +237,7 @@ class ForgeMetadataTest {
                     () -> executedOrder.add("dim_id_sync"),
                     fallbackCount::incrementAndGet
                 );
-                processor.scheduleIfPossible(dummyListener, new Packet<>() {
+                processor.scheduleIfPossible(dummyListener, new Packet<PacketListener>() {
                     @Override
                     @SuppressWarnings({"unchecked", "rawtypes"})
                     public PacketType<? extends Packet<PacketListener>> type() {

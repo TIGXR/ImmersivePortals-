@@ -110,6 +110,9 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
         "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
             + "Lnet/irisshaders/iris/gl/blending/AlphaTest;Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;"
             + "Ljava/util/Set;Z)Ljava/util/Map;";
+    // Iris 1.12.5 adds a translucent-terrain flag after the shadow flag.
+    private static final String PATCH_SODIUM_DESC_1_12_5 =
+        PATCH_SODIUM_DESC.replace(";Z)", ";ZZ)");
     private static final String PATCH_VANILLA_DESC =
         "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
             + "Lnet/irisshaders/iris/gl/blending/AlphaTest;ZZZLnet/irisshaders/iris/gl/state/ShaderAttributeInputs;"
@@ -518,7 +521,8 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
     }
 
     private static boolean matchesIrisShaderCreatorDesc(ClassNode node, String createDesc) {
-        return invokes(node, "create", createDesc, TRANSFORM_PATCHER, "patchSodium", PATCH_SODIUM_DESC)
+        return (invokes(node, "create", createDesc, TRANSFORM_PATCHER, "patchSodium", PATCH_SODIUM_DESC)
+            || invokes(node, "create", createDesc, TRANSFORM_PATCHER, "patchSodium", PATCH_SODIUM_DESC_1_12_5))
             && invokes(node, "create", createDesc, TRANSFORM_PATCHER, "patchVanilla", PATCH_VANILLA_DESC);
     }
 

@@ -1,3 +1,14 @@
+26.4.1-beta.1
+
+- Ported Immersive Portals Continued and bundled DimLib to Minecraft Java 26.4.1 for Fabric, NeoForge and MinecraftForge.
+- Updated the Iris 1.12.5 shader hook to pass through Sodium's translucent terrain flag when clipping portal views.
+- Restored the Portal Wand snap grid, corner markers and placement guides (#3).
+- Fixed dedicated server startup when client-only code was loaded during initialization (#4).
+- Kept the camera aligned with the player when crossing a scaled portal in either direction.
+- Reduced brief flashes of missing terrain when walking through a portal by preparing the exit area and refreshing visible sections after crossing.
+- Kept nearby portals tracked after a same-dimension `/tp` so players can walk through them immediately.
+- Restored Forge support with the new client registries, command argument types, packet scheduling and HUD overlay API. Updated the NeoForge HUD registration.
+
 26.4.0-beta.1
 
 - Ported Immersive Portals (with bundled DimLib `1.2.0+mc26.4`) to Minecraft **26.4** for **Fabric** (Fabric Loader `0.20.1`, Fabric API `0.169.2+26.4`, Sodium `0.9.4`, Iris `1.12.3+26.4`) and **NeoForge** (`26.4.0.0-beta`, Sodium `0.9.4`). MinecraftForge is temporarily disabled on `port-26.4` (`enable_forge=false`) until Forge 26.4 releases.

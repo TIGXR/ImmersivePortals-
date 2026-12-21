@@ -9,7 +9,6 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.util.Util;
-import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -899,19 +898,25 @@ public class McHelper {
     }
     
     public static String readTextResource(Identifier identifier) {
-        String result = null;
-        try {
-            InputStream inputStream =
-                Minecraft.getInstance().getResourceManager().getResource(
-                    identifier
-                ).get().open();
+        return ClientOnly.readTextResource(identifier);
+    }
             
-            result = IOUtils.toString(inputStream, Charset.defaultCharset());
+    private static final class ClientOnly {
+        private static String readTextResource(Identifier identifier) {
+            String result = null;
+            try {
+                InputStream inputStream =
+                    net.minecraft.client.Minecraft.getInstance().getResourceManager().getResource(
+                        identifier
+                    ).get().open();
+
+                result = IOUtils.toString(inputStream, Charset.defaultCharset());
+            }
+            catch (IOException e) {
+                throw new RuntimeException("Error loading " + identifier, e);
+            }
+            return result;
         }
-        catch (IOException e) {
-            throw new RuntimeException("Error loading " + identifier, e);
-        }
-        return result;
     }
     
     public static Vec3 getWorldVelocity(Entity entity) {
