@@ -1,7 +1,5 @@
 package qouteall.imm_ptl.core;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
@@ -12,7 +10,6 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.Nullable;
-import qouteall.imm_ptl.core.ducks.IECamera;
 import qouteall.imm_ptl.core.portal.Portal;
 
 @SuppressWarnings({"resource", "JavadocReference", "DanglingJavadoc"})
@@ -26,15 +23,22 @@ public class ScaleUtils {
     
     public static void onClientPlayerTeleported(Portal portal) {
         if (portal.hasScaling() && portal.isTeleportChangesScale()) {
-            Minecraft client = Minecraft.getInstance();
+            ClientOnly.onClientPlayerTeleported(portal);
+        }
+    }
+
+    private static final class ClientOnly {
+        private static void onClientPlayerTeleported(Portal portal) {
+            net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
             
-            LocalPlayer player = client.player;
+            net.minecraft.client.player.LocalPlayer player = client.player;
             
             Validate.notNull(player, "Player is null");
             
             doScalingForEntity(player, portal);
             
-            IECamera camera = (IECamera) client.gameRenderer.mainCamera();
+            qouteall.imm_ptl.core.ducks.IECamera camera =
+                (qouteall.imm_ptl.core.ducks.IECamera) client.gameRenderer.mainCamera();
             camera.ip_setCameraY(
                 ((float) (camera.ip_getCameraY() * portal.getScaling())),
                 ((float) (camera.ip_getLastCameraY() * portal.getScaling()))

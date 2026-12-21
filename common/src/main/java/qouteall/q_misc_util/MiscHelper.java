@@ -11,7 +11,6 @@ import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializationContext;
 import com.google.gson.JsonSerializer;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
-import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.thread.ReentrantBlockableEventLoop;
@@ -63,18 +62,24 @@ public class MiscHelper {
      * The execution may get deferred on the render thread
      */
     public static void executeOnRenderThread(Runnable runnable) {
-        Minecraft client = Minecraft.getInstance();
+        ClientOnly.executeOnRenderThread(runnable);
+    }
         
-        if (client.isSameThread()) {
-            try {
-                runnable.run();
+    private static final class ClientOnly {
+        private static void executeOnRenderThread(Runnable runnable) {
+            net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
+
+            if (client.isSameThread()) {
+                try {
+                    runnable.run();
+                }
+                catch (Exception e) {
+                    LOGGER.error("Processing task on render thread", e);
+                }
             }
-            catch (Exception e) {
-                LOGGER.error("Processing task on render thread", e);
+            else {
+                client.execute(runnable);
             }
-        }
-        else {
-            client.execute(runnable);
         }
     }
     

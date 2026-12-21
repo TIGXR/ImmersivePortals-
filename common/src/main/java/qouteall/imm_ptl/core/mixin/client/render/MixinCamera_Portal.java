@@ -6,6 +6,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.Projection;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -21,13 +22,14 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import qouteall.imm_ptl.core.ducks.IECamera;
 import qouteall.imm_ptl.core.ducks.IEPortalCamera;
 import qouteall.imm_ptl.core.render.TransformationManager;
 
 // Priority 500 ensures HEAD injects (especially getViewRotationMatrix during portal views)
 // execute before default-priority (1000) VR camera mixins such as Vivecraft's vivecraft$vrModelView.
 @Mixin(value = Camera.class, priority = 500)
-public abstract class MixinCamera_Portal implements IEPortalCamera {
+public abstract class MixinCamera_Portal implements IEPortalCamera, IECamera {
     @Shadow
     private @Nullable Level level;
     @Shadow
@@ -44,6 +46,10 @@ public abstract class MixinCamera_Portal implements IEPortalCamera {
     @Shadow
     @Final
     private Vector3f left;
+    @Shadow
+    private float eyeHeight;
+    @Shadow
+    private float eyeHeightOld;
     @Shadow
     private float xRot;
     @Shadow
@@ -82,6 +88,45 @@ public abstract class MixinCamera_Portal implements IEPortalCamera {
     @Unique
     private final java.util.ArrayDeque<Matrix4f> ip_overrideViewRotationStack =
         new java.util.ArrayDeque<>();
+
+    @Shadow
+    protected abstract void setPosition(Vec3 pos);
+
+    @Shadow
+    public abstract void setEntity(@Nullable Entity entity);
+
+    // Scaled teleports must rescale both endpoints of Camera's eye-height interpolation.
+    @Override
+    public float ip_getCameraY() {
+        return eyeHeight;
+    }
+
+    @Override
+    public float ip_getLastCameraY() {
+        return eyeHeightOld;
+    }
+
+    @Override
+    public void ip_setCameraY(float cameraY, float lastCameraY) {
+        eyeHeight = cameraY;
+        eyeHeightOld = lastCameraY;
+    }
+
+    @Override
+    public void portal_setPos(Vec3 pos) {
+        setPosition(pos);
+    }
+
+    @Override
+    public void ip_resetState(Vec3 pos, ClientLevel currWorld) {
+        level = currWorld;
+        setPosition(pos);
+    }
+
+    @Override
+    public void portal_setFocusedEntity(Entity entity) {
+        setEntity(entity);
+    }
 
     @Override
     public void ip_beginPortalOverride(

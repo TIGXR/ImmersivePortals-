@@ -2,9 +2,15 @@ package qouteall.imm_ptl.core.render.portalview;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.SectionUpdateTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
+import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.renderer.state.level.SectionUpdateRenderState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.chunk_loading.ImmPtlClientChunkMap;
@@ -23,6 +29,8 @@ import java.util.List;
 public final class PortalTerrain implements AutoCloseable {
     private static final int MAX_RENDERERS = 2;
     private static final int IDLE_FRAMES = 120;
+    private static final int MAX_EXIT_UPDATES_PER_FRAME = 2;
+    private static final int EXIT_RADIUS = 5;
     private static final List<PortalTerrain> pool = new ArrayList<>();
     private final ClientLevel level;
     private final LevelExtractor owner;
@@ -88,6 +96,51 @@ public final class PortalTerrain implements AutoCloseable {
         nearest.center = camera;
         nearest.lastUsed = frame;
         return nearest;
+    }
+
+    // The portal view has its own meshes. Vanilla compiles the main view's sections *after* drawing,
+    // so an exit outside the player's frustum would be empty for its first frames. Queue the immediate
+    // landing area through vanilla's normal update list while the player is still approaching.
+    static void prepareExits(
+        Minecraft mc, SectionUpdateTracker tracker, Vec3 eye, List<PortalViewRenderer.PortalView> views
+    ) {
+        if (pool.isEmpty() || mc.level == null || mc.player == null || mc.levelRenderer.viewArea() == null) {
+            return;
+        }
+        RenderRegionCache regions = null;
+        int remaining = MAX_EXIT_UPDATES_PER_FRAME;
+        for (var view : views) {
+            var portal = view.portal;
+            if (portal.getDestDim() != mc.level.dimension() || !portal.isTeleportable()
+                || portal.getDistanceToNearestPointInPortal(eye) > 6.0) {
+                continue;
+            }
+            Vec3 exit = portal.transformPoint(portal.getNearestPointInPortal(eye));
+            for (BlockPos coords : exitSections(exit)) {
+                var pos = SectionPos.of(coords.getX(), coords.getY(), coords.getZ());
+                var section = mc.levelRenderer.viewArea().getRenderSectionAt(pos.center());
+                if (section == null || section.getSectionNode() != pos.asLong()
+                    || section.getSectionMesh() != CompiledSectionMesh.UNCOMPILED) {
+                    continue;
+                }
+                long node = section.getSectionNode();
+                var dirty = tracker.getDirtyState(node);
+                if (dirty == null || !dirty.isDirty() || !tracker.hasAllNeighbors(mc.level, node)) continue;
+                if (regions == null) regions = new RenderRegionCache();
+                mc.gameRenderer.gameRenderState().levelRenderState.sectionUpdateRenderStates.add(
+                    new SectionUpdateRenderState(node, dirty.isDirtyFromPlayer(), regions.createRegion(mc.level, node))
+                );
+                dirty.setNotDirty();
+                if (--remaining == 0) return;
+            }
+        }
+    }
+
+    // At most two sections per axis, including when the opening straddles a section boundary.
+    static Iterable<BlockPos> exitSections(Vec3 exit) {
+        SectionPos min = SectionPos.of(exit.add(-EXIT_RADIUS, -EXIT_RADIUS, -EXIT_RADIUS));
+        SectionPos max = SectionPos.of(exit.add(EXIT_RADIUS, EXIT_RADIUS, EXIT_RADIUS));
+        return BlockPos.betweenClosed(min.x(), min.y(), min.z(), max.x(), max.y(), max.z());
     }
 
     public static void dirty(LevelExtractor source, int x, int y, int z, boolean fromPlayer) {

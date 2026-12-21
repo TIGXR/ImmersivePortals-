@@ -24,6 +24,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.SectionUpdateTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.GameRenderer;
@@ -969,6 +970,12 @@ public class PortalViewRenderer {
 
     public static boolean isRenderingViews() {
         return isRenderingViews;
+    }
+
+    public static void preparePortalExits(LevelRenderer renderer, SectionUpdateTracker tracker, Vec3 eye) {
+        if (!views.isEmpty() && renderer == client().levelRenderer) {
+            PortalTerrain.prepareExits(client(), tracker, eye, views);
+        }
     }
 
     public static void cleanUp() {

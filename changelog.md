@@ -1,3 +1,10 @@
+26.4.0-beta.5
+
+- Restored the Portal Wand snap grid, corner markers and placement guides (#3).
+- Fixed dedicated server startup when client-only code was loaded during initialization (#4).
+- Kept the camera aligned with the player when crossing a scaled portal in either direction.
+- Reduced brief flashes of missing terrain when walking through a portal by preparing the exit area and refreshing visible sections after crossing.
+
 26.4.0-beta.4 (Fabric and NeoForge)
 
 - Fixed terrain disappearing or flashing when looking through a portal to another location in the same dimension. This could affect both OpenGL and Vulkan, especially over long distances.

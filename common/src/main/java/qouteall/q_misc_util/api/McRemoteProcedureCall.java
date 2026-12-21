@@ -1,6 +1,5 @@
 package qouteall.q_misc_util.api;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientCommonPacketListener;
 import net.minecraft.network.protocol.common.ServerCommonPacketListener;
@@ -145,7 +144,13 @@ public class McRemoteProcedureCall {
         String methodPath, Object... arguments
     ) {
         var packet = createPacketToSendToServer(methodPath, arguments);
-        Minecraft.getInstance().getConnection().send(packet);
+        ClientOnly.sendToServer(packet);
+    }
+
+    private static final class ClientOnly {
+        private static void sendToServer(Packet<ServerCommonPacketListener> packet) {
+            net.minecraft.client.Minecraft.getInstance().getConnection().send(packet);
+        }
     }
     
     public static Packet<ServerCommonPacketListener> createPacketToSendToServer(

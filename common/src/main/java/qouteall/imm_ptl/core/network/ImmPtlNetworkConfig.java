@@ -3,7 +3,6 @@ package qouteall.imm_ptl.core.network;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -17,7 +16,6 @@ import net.minecraft.server.network.ServerConfigurationPacketListenerImpl;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
-import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.IPMcHelper;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.mixin.common.other_sync.IEServerConfigurationPacketListenerImpl;
@@ -250,29 +248,7 @@ public class ImmPtlNetworkConfig {
     }
     
     public static void onClientJoin() {
-        if (serverVersion == null) {
-            warnServerMissingImmPtl();
-        }
-        else {
-            if (serverVersion.isNormalVersion() &&
-                immPtlVersion.isNormalVersion() &&
-                !serverVersion.equals(immPtlVersion)
-            ) {
-                if (IPConfig.getConfig().shouldDisplayWarning("mod_version_mismatch")) {
-                    MutableComponent text =
-                        Component.translatable(
-                            "imm_ptl.mod_patch_version_mismatch",
-                            Component.literal(serverVersion.toString())
-                                .withStyle(ChatFormatting.GOLD),
-                            Component.literal(immPtlVersion.toString())
-                                .withStyle(ChatFormatting.GOLD)
-                        ).append(
-                            IPMcHelper.getDisableWarningText("mod_version_mismatch")
-                        );
-                    CHelper.printChat(text);
-                }
-            }
-        }
+        ClientOnly.onClientJoin();
     }
     
     // used on client
@@ -283,9 +259,37 @@ public class ImmPtlNetworkConfig {
         return serverVersion != null;
     }
     
-    private static void warnServerMissingImmPtl() {
-        Minecraft.getInstance().execute(() -> {
-            CHelper.printChat(Component.translatable("imm_ptl.server_missing_immptl"));
-        });
+    private static final class ClientOnly {
+        private static void onClientJoin() {
+            if (serverVersion == null) {
+                warnServerMissingImmPtl();
+            }
+            else {
+                if (serverVersion.isNormalVersion() &&
+                    immPtlVersion.isNormalVersion() &&
+                    !serverVersion.equals(immPtlVersion)
+                ) {
+                    if (IPConfig.getConfig().shouldDisplayWarning("mod_version_mismatch")) {
+                        MutableComponent text =
+                            Component.translatable(
+                                "imm_ptl.mod_patch_version_mismatch",
+                                Component.literal(serverVersion.toString())
+                                    .withStyle(ChatFormatting.GOLD),
+                                Component.literal(immPtlVersion.toString())
+                                    .withStyle(ChatFormatting.GOLD)
+                            ).append(
+                                IPMcHelper.getDisableWarningText("mod_version_mismatch")
+                            );
+                        qouteall.imm_ptl.core.CHelper.printChat(text);
+                    }
+                }
+            }
+        }
+
+        private static void warnServerMissingImmPtl() {
+            net.minecraft.client.Minecraft.getInstance().execute(() -> {
+                qouteall.imm_ptl.core.CHelper.printChat(Component.translatable("imm_ptl.server_missing_immptl"));
+            });
+        }
     }
 }
