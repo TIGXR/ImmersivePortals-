@@ -1,7 +1,6 @@
 package qouteall.dimlib;
 
 import com.google.common.collect.ImmutableMap;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
@@ -22,7 +21,6 @@ import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import qouteall.dimlib.api.DimensionAPI;
-import qouteall.dimlib.mixin.client.IClientPacketListener;
 
 public class DimLibNetworking {
     public static final Logger LOGGER = LoggerFactory.getLogger(DimLibNetworking.class);
@@ -96,28 +94,34 @@ public class DimLibNetworking {
         }
         
         public void handle(ClientGamePacketListener listener) {
+            ClientOnly.handle(this, listener);
+        }
+
+        @Override
+        public @NotNull Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    private static final class ClientOnly {
+        private static void handle(DimSyncPacket packet, ClientGamePacketListener listener) {
             Validate.isTrue(
-                Minecraft.getInstance().isSameThread(),
+                net.minecraft.client.Minecraft.getInstance().isSameThread(),
                 "Not running in client thread"
             );
             
             LOGGER.info(
                 "Client received dimension info\n{}",
-                String.join("\n", dimIdToTypeIdTag.keySet())
+                String.join("\n", packet.dimIdToTypeIdTag.keySet())
             );
             
-            var dimIdToDimType = this.toMap();
+            var dimIdToDimType = packet.toMap();
             ClientDimensionInfo.accept(dimIdToDimType);
-            ((IClientPacketListener) listener).ip_setLevels(dimIdToDimType.keySet());
+            ((qouteall.dimlib.mixin.client.IClientPacketListener) listener).ip_setLevels(dimIdToDimType.keySet());
             
             DimensionAPI.CLIENT_DIMENSION_UPDATE_EVENT.invoker().run(
                 ClientDimensionInfo.getDimensionIds()
             );
-        }
-        
-        @Override
-        public @NotNull Type<? extends CustomPacketPayload> type() {
-            return TYPE;
         }
     }
     

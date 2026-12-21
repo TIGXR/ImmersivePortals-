@@ -4,17 +4,14 @@ import com.mojang.logging.LogUtils;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 import net.minecraft.ChatFormatting;
 import net.minecraft.util.Util;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
-import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.IPMcHelper;
 import qouteall.imm_ptl.core.McHelper;
-import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 import qouteall.imm_ptl.core.mc_utils.ServerTaskList;
 import qouteall.imm_ptl.core.platform_specific.IPConfig;
 import qouteall.imm_ptl.core.platform_specific.O_O;
@@ -145,88 +142,7 @@ public class IPModInfoChecking {
     }
     
     public static void initClient() {
-        Util.backgroundExecutor().execute(() -> {
-            if (!IPGlobal.checkModInfoFromInternet) {
-                return;
-            }
-            
-            ImmPtlInfo immPtlInfo = fetchImmPtlInfoFromInternet();
-            
-            if (immPtlInfo == null) {
-                return;
-            }
-            
-            incompatibleShaderpacks = immPtlInfo.incompatibleShaderpacks;
-            
-            List<MutableComponent> severeIncompatWarningText =
-                getSevereIncompatWarningText(immPtlInfo);
-            
-            if (!severeIncompatWarningText.isEmpty()) {
-                MutableComponent toDirectlyDisplay = severeIncompatWarningText.stream()
-                    .reduce(Component.empty(), (a, b)->a.append("\n").append(b));
-                
-                // TODO display before entering world
-            }
-            
-            IPGlobal.CLIENT_TASK_LIST.addTask(MyTaskList.withDelayCondition(
-                () -> Minecraft.getInstance().level == null,
-                MyTaskList.oneShotTask(() -> {
-                    List<MutableComponent> texts = new ArrayList<>();
-                    
-                    if (IPGlobal.enableUpdateNotification) {
-                        if (O_O.shouldUpdateImmPtl(immPtlInfo.latestReleaseVersion)) {
-                            MutableComponent text1 = Component.translatable(
-                                "imm_ptl.new_version_available",
-                                immPtlInfo.latestReleaseVersion
-                            );
-                            text1.append(McHelper.getLinkText(O_O.getModDownloadLink()));
-                            
-                            text1.append(Component.literal("  "));
-                            text1.append(IPMcHelper.getDisableUpdateCheckText());
-                            
-                            texts.add(text1);
-                        }
-                    }
-                    
-                    if (IPConfig.getConfig().shouldDisplayWarning("preview")) {
-                        if (immPtlInfo.previewVersions.contains(O_O.getImmPtlVersionStr())) {
-                            MutableComponent text1 = Component.translatable("imm_ptl.preview_warning")
-                                .append(McHelper.getLinkText(O_O.getIssueLink()))
-                                .append(" ")
-                                .append(IPMcHelper.getDisableWarningText("preview"));
-                            
-                            texts.add(text1);
-                        }
-                    }
-                    
-                    texts.addAll(severeIncompatWarningText);
-                    
-                    for (ModIncompatInfo info : immPtlInfo.incompatible) {
-                        if (info != null && info.isModLoadedWithinVersion()) {
-                            if (IPConfig.getConfig().shouldDisplayWarning(info.modId)) {
-                                MutableComponent text1 = Component.translatable("imm_ptl.incompatible", info.modName, info.modId)
-                                    .withStyle(ChatFormatting.RED)
-                                    .append(IPMcHelper.getDisableWarningText(info.modId));
-                                
-                                if (info.desc != null) {
-                                    text1.append(Component.literal(" " + info.desc + " "));
-                                }
-                                
-                                if (info.link != null) {
-                                    text1.append(McHelper.getLinkText(" " + info.link));
-                                }
-                                
-                                texts.add(text1);
-                            }
-                        }
-                    }
-                    
-                    for (Component text : texts) {
-                        CHelper.printChat(text);
-                    }
-                })
-            ));
-        });
+        ClientOnly.initClient();
     }
     
     private static List<MutableComponent> getSevereIncompatWarningText(
@@ -358,24 +274,115 @@ public class IPModInfoChecking {
     private static String lastShaderpackName;
     
     public static void checkShaderpack() {
-        if (!IPConfig.getConfig().shaderpackWarning) {
-            return;
+        ClientOnly.checkShaderpack();
+    }
+
+    private static final class ClientOnly {
+        private static void initClient() {
+            Util.backgroundExecutor().execute(() -> {
+                if (!IPGlobal.checkModInfoFromInternet) {
+                    return;
+                }
+
+                ImmPtlInfo immPtlInfo = fetchImmPtlInfoFromInternet();
+
+                if (immPtlInfo == null) {
+                    return;
+                }
+
+                incompatibleShaderpacks = immPtlInfo.incompatibleShaderpacks;
+
+                List<MutableComponent> severeIncompatWarningText =
+                    getSevereIncompatWarningText(immPtlInfo);
+
+                if (!severeIncompatWarningText.isEmpty()) {
+                    MutableComponent toDirectlyDisplay = severeIncompatWarningText.stream()
+                        .reduce(Component.empty(), (a, b) -> a.append("\n").append(b));
+
+                    // TODO display before entering world
+                }
+
+                IPGlobal.CLIENT_TASK_LIST.addTask(MyTaskList.withDelayCondition(
+                    () -> net.minecraft.client.Minecraft.getInstance().level == null,
+                    MyTaskList.oneShotTask(() -> {
+                        List<MutableComponent> texts = new ArrayList<>();
+
+                        if (IPGlobal.enableUpdateNotification) {
+                            if (O_O.shouldUpdateImmPtl(immPtlInfo.latestReleaseVersion)) {
+                                MutableComponent text1 = Component.translatable(
+                                    "imm_ptl.new_version_available",
+                                    immPtlInfo.latestReleaseVersion
+                                );
+                                text1.append(McHelper.getLinkText(O_O.getModDownloadLink()));
+
+                                text1.append(Component.literal("  "));
+                                text1.append(IPMcHelper.getDisableUpdateCheckText());
+
+                                texts.add(text1);
+                            }
+                        }
+
+                        if (IPConfig.getConfig().shouldDisplayWarning("preview")) {
+                            if (immPtlInfo.previewVersions.contains(O_O.getImmPtlVersionStr())) {
+                                MutableComponent text1 = Component.translatable("imm_ptl.preview_warning")
+                                    .append(McHelper.getLinkText(O_O.getIssueLink()))
+                                    .append(" ")
+                                    .append(IPMcHelper.getDisableWarningText("preview"));
+
+                                texts.add(text1);
+                            }
+                        }
+
+                        texts.addAll(severeIncompatWarningText);
+
+                        for (ModIncompatInfo info : immPtlInfo.incompatible) {
+                            if (info != null && info.isModLoadedWithinVersion()) {
+                                if (IPConfig.getConfig().shouldDisplayWarning(info.modId)) {
+                                    MutableComponent text1 = Component.translatable("imm_ptl.incompatible", info.modName, info.modId)
+                                        .withStyle(ChatFormatting.RED)
+                                        .append(IPMcHelper.getDisableWarningText(info.modId));
+
+                                    if (info.desc != null) {
+                                        text1.append(Component.literal(" " + info.desc + " "));
+                                    }
+
+                                    if (info.link != null) {
+                                        text1.append(McHelper.getLinkText(" " + info.link));
+                                    }
+
+                                    texts.add(text1);
+                                }
+                            }
+                        }
+
+                        for (Component text : texts) {
+                            qouteall.imm_ptl.core.CHelper.printChat(text);
+                        }
+                    })
+                ));
+            });
         }
         
-        String shaderpackName = IrisInterface.invoker.getShaderpackName();
-        if (!Objects.equals(lastShaderpackName, shaderpackName)) {
-            lastShaderpackName = shaderpackName;
+        private static void checkShaderpack() {
+            if (!IPConfig.getConfig().shaderpackWarning) {
+                return;
+            }
             
-            if (shaderpackName != null) {
-                if (incompatibleShaderpacks != null) {
-                    boolean incompatible = incompatibleShaderpacks.stream().anyMatch(
-                        n -> shaderpackName.toLowerCase().contains(n.toLowerCase())
-                    );
-                    if (incompatible) {
-                        CHelper.printChat(
-                            Component.translatable("imm_ptl.incompatible_shaderpack")
-                                .withStyle(ChatFormatting.RED)
+            String shaderpackName = qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface.invoker.getShaderpackName();
+            if (!Objects.equals(lastShaderpackName, shaderpackName)) {
+                lastShaderpackName = shaderpackName;
+
+                if (shaderpackName != null) {
+                    if (incompatibleShaderpacks != null) {
+                        boolean incompatible = incompatibleShaderpacks.stream().anyMatch(
+                            n -> shaderpackName.toLowerCase().contains(n.toLowerCase())
                         );
+                        if (incompatible) {
+                            qouteall.imm_ptl.core.CHelper.printChat(
+                                Component.translatable("imm_ptl.incompatible_shaderpack")
+                                    .withStyle(ChatFormatting.RED)
+                            );
+                        }
                     }
                 }
             }

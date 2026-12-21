@@ -1,3 +1,9 @@
+26.3.0-beta.4
+
+- Restored the Portal Wand snap grid, corner markers and placement guides (#3).
+- Fixed dedicated server startup when client-only code was loaded during initialization (#4).
+- Kept the camera aligned with the player when crossing a scaled portal in either direction.
+
 26.3.0-beta.2
 
 - Refactored Immersive Portals & bundled DimLib into a multi-loader Gradle project (`common/`, `fabric/`, `neoforge/`, `forge/`, `dimlib-common/`, `dimlib-fabric/`, `dimlib-neoforge/`, `dimlib-forge/`) and added full **NeoForge `26.3`** and **MinecraftForge `26.3`** (`26.3-66.1.9`) support alongside **Fabric `26.3`**.

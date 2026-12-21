@@ -3,8 +3,6 @@ package qouteall.imm_ptl.core.collision;
 import net.minecraft.util.profiling.Profiler;
 import com.google.common.collect.ImmutableList;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -18,8 +16,6 @@ import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
-import qouteall.imm_ptl.core.CHelper;
-import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.ScaleUtils;
@@ -388,7 +384,7 @@ public class CollisionHelper {
     @Deprecated
     public static Level getWorld(boolean isClient, ResourceKey<Level> dimension) {
         if (isClient) {
-            return CHelper.getClientWorld(dimension);
+            return ClientOnly.getClientWorld(dimension);
         }
         else {
             return MiscHelper.getServer().getLevel(dimension);
@@ -436,21 +432,11 @@ public class CollisionHelper {
     }
     
     public static void initClient() {
-        IPGlobal.POST_CLIENT_TICK_EVENT.register(CollisionHelper::tickClient);
+        ClientOnly.initClient();
     }
     
     public static void tickClient() {
-        updateClientCollidingStatus();
-        
-        updateClientStagnateStatus();
-    }
-    
-    private static void updateClientCollidingStatus() {
-        if (ClientWorldLoader.getIsInitialized()) {
-            for (ClientLevel world : ClientWorldLoader.getClientWorlds()) {
-                updateCollidingPortalForWorld(world, 0);
-            }
-        }
+        ClientOnly.tickClient();
     }
     
     /**
@@ -515,22 +501,45 @@ public class CollisionHelper {
         limitedLogger.log("client movement stagnated");
     }
     
-    private static void updateClientStagnateStatus() {
-        if (thisTickStagnate && lastTickStagnate) {
-            Minecraft.getInstance().gui.hud.setOverlayMessage(
-                Component.translatable("imm_ptl.stagnate_movement"),
-                false
-            );
+    private static final class ClientOnly {
+        private static Level getClientWorld(ResourceKey<Level> dimension) {
+            return qouteall.imm_ptl.core.CHelper.getClientWorld(dimension);
         }
-        else if (!thisTickStagnate && lastTickStagnate) {
-            Minecraft.getInstance().gui.hud.setOverlayMessage(
-                Component.literal(""),
-                false
-            );
+
+        private static void initClient() {
+            IPGlobal.POST_CLIENT_TICK_EVENT.register(ClientOnly::tickClient);
+        }
+
+        private static void tickClient() {
+            updateClientCollidingStatus();
+            updateClientStagnateStatus();
         }
         
-        lastTickStagnate = thisTickStagnate;
-        thisTickStagnate = false;
+        private static void updateClientCollidingStatus() {
+            if (qouteall.imm_ptl.core.ClientWorldLoader.getIsInitialized()) {
+                for (net.minecraft.client.multiplayer.ClientLevel world : qouteall.imm_ptl.core.ClientWorldLoader.getClientWorlds()) {
+                    updateCollidingPortalForWorld(world, 0);
+                }
+            }
+        }
+
+        private static void updateClientStagnateStatus() {
+            if (thisTickStagnate && lastTickStagnate) {
+                net.minecraft.client.Minecraft.getInstance().gui.hud.setOverlayMessage(
+                    Component.translatable("imm_ptl.stagnate_movement"),
+                    false
+                );
+            }
+            else if (!thisTickStagnate && lastTickStagnate) {
+                net.minecraft.client.Minecraft.getInstance().gui.hud.setOverlayMessage(
+                    Component.literal(""),
+                    false
+                );
+            }
+
+            lastTickStagnate = thisTickStagnate;
+            thisTickStagnate = false;
+        }
     }
     
     @Nullable

@@ -99,6 +99,7 @@ public class RenderStates {
      * extraction in all portal views, and the list leaked memory).
      */
     public static void onFrameStart() {
+        renderStartNanoTime = System.nanoTime();
         lastPortalRenderInfos = portalRenderInfos;
         portalRenderInfos = new ArrayList<>();
         portalsRenderedThisFrame = 0;

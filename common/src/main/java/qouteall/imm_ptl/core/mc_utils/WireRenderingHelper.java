@@ -4,9 +4,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -33,6 +33,28 @@ public class WireRenderingHelper {
         int color, double scale,
         PoseStack matrixStack
     ) {
+        // Keep the original wand's distance scaling and per-anchor rotation.
+        float size = (float) (0.09 * Math.pow(boxCenter.distanceTo(cameraPos), 0.3) * scale);
+        if (size <= 0) {
+            return;
+        }
+
+        matrixStack.pushPose();
+        try {
+            matrixStack.translate(boxCenter.subtract(cameraPos));
+            matrixStack.rotate(getRandomSmoothRotation(new Random(color)).toMcQuaternion());
+            matrixStack.scale(size, size, size);
+            matrixStack.translate(-0.5, -0.5, -0.5);
+
+            var pose = matrixStack.last();
+            Shapes.block().forAllEdges((x0, y0, z0, x1, y1, z1) ->
+                putLine(vertexConsumer, color, pose.pose(), pose.normal(),
+                    new Vec3(x0, y0, z0), new Vec3(x1, y1, z1))
+            );
+        }
+        finally {
+            matrixStack.popPose();
+        }
     }
     
     public static DQuaternion getRandomSmoothRotation(Random random) {

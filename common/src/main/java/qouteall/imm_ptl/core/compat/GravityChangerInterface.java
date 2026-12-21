@@ -1,6 +1,5 @@
 package qouteall.imm_ptl.core.compat;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;

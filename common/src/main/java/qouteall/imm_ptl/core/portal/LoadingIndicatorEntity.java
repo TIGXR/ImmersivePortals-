@@ -3,8 +3,6 @@ package qouteall.imm_ptl.core.portal;
 import net.minecraft.world.level.storage.ValueInput;
 import qouteall.q_misc_util.my_util.ValueTagBridge;
 import net.minecraft.world.level.storage.ValueOutput;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -76,12 +74,7 @@ public class LoadingIndicatorEntity extends Entity {
     
     private void tickClient() {
         addParticles();
-        
-        if (tickCount > 40) {
-            LocalPlayer player = Minecraft.getInstance().player;
-            
-            // no action bar loading text: the portal shows a placeholder texture instead (PortalViewRenderer)
-        }
+        // no action bar loading text: the portal shows a placeholder texture instead (PortalViewRenderer)
     }
     
     private void addParticles() {
@@ -165,8 +158,14 @@ public class LoadingIndicatorEntity extends Entity {
     }
     
     private void showMessageClient() {
-        Minecraft.getInstance().gui.hud.setOverlayMessage(
-            getText(), false
-        );
+        ClientOnly.showMessageClient(getText());
+    }
+
+    private static final class ClientOnly {
+        private static void showMessageClient(Component text) {
+            net.minecraft.client.Minecraft.getInstance().gui.hud.setOverlayMessage(
+                text, false
+            );
+        }
     }
 }
