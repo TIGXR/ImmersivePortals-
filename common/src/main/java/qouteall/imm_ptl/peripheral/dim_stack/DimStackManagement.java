@@ -189,29 +189,7 @@ public class DimStackManagement {
     
     public static class RemoteCallables {
         public static void clientOpenScreen(List<String> dimensions) {
-            List<ResourceKey<Level>> dimensionList =
-                dimensions.stream().map(Helper::dimIdToKey).collect(Collectors.toList());
-            
-            DimStackGuiController controller = new DimStackGuiController(
-                null,
-                () -> dimensionList,
-                dimStackInfo -> {
-                    if (dimStackInfo != null) {
-                        McRemoteProcedureCall.tellServerToInvoke(
-                            "qouteall.imm_ptl.peripheral.dim_stack.DimStackManagement.RemoteCallables.serverSetupDimStack",
-                            dimStackInfo
-                        );
-                    }
-                    else {
-                        McRemoteProcedureCall.tellServerToInvoke(
-                            "qouteall.imm_ptl.peripheral.dim_stack.DimStackManagement.RemoteCallables.serverRemoveDimStack"
-                        );
-                    }
-                    Minecraft.getInstance().setScreen(null);
-                }
-            );
-            controller.initializeAsDefault();
-            Minecraft.getInstance().setScreen(controller.view);
+            ClientOnly.openScreen(dimensions);
         }
         
         public static void serverSetupDimStack(
@@ -327,5 +305,33 @@ public class DimStackManagement {
         IPConfig config = IPConfig.getConfig();
         config.dimStackPreset = json;
         config.saveConfigFile();
+    }
+
+    private static final class ClientOnly {
+        private static void openScreen(List<String> dimensions) {
+            List<ResourceKey<Level>> dimensionList =
+                dimensions.stream().map(Helper::dimIdToKey).collect(Collectors.toList());
+
+            DimStackGuiController controller = new DimStackGuiController(
+                null,
+                () -> dimensionList,
+                dimStackInfo -> {
+                    if (dimStackInfo != null) {
+                        McRemoteProcedureCall.tellServerToInvoke(
+                            "qouteall.imm_ptl.peripheral.dim_stack.DimStackManagement.RemoteCallables.serverSetupDimStack",
+                            dimStackInfo
+                        );
+                    }
+                    else {
+                        McRemoteProcedureCall.tellServerToInvoke(
+                            "qouteall.imm_ptl.peripheral.dim_stack.DimStackManagement.RemoteCallables.serverRemoveDimStack"
+                        );
+                    }
+                    Minecraft.getInstance().setScreen(null);
+                }
+            );
+            controller.initializeAsDefault();
+            Minecraft.getInstance().setScreen(controller.view);
+        }
     }
 }

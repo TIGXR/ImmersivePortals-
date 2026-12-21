@@ -1,6 +1,5 @@
 package qouteall.imm_ptl.core.platform_specific;
 
-import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -62,15 +61,17 @@ public class RequiemCompat {
             return;
         }
         
-        LocalPlayer player = Minecraft.getInstance().player;
-        Mob possessedEntity = getPossessedEntity(player);
-        if (possessedEntity != null) {
-            if (possessedEntity.level() != player.level()) {
+        ClientOnly.onPlayerTeleportedClient();
+    }
+
+    private static final class ClientOnly {
+        private static void onPlayerTeleportedClient() {
+            LocalPlayer player = Minecraft.getInstance().player;
+            Mob possessedEntity = getPossessedEntity(player);
+            if (possessedEntity != null && possessedEntity.level() != player.level()) {
                 Helper.LOGGER.info("Move Requiem Possessed Entity at Client");
                 ClientTeleportationManager.moveClientEntityAcrossDimension(
-                    possessedEntity,
-                    ((ClientLevel) player.level()),
-                    player.position()
+                    possessedEntity, (ClientLevel) player.level(), player.position()
                 );
             }
         }

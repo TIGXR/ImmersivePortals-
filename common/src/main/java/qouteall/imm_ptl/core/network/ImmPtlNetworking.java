@@ -178,27 +178,34 @@ public class ImmPtlNetworking {
             return new PortalSyncPacket(id, uuid, type, dimensionId, x, y, z, extraData);
         }
         
-        /**
-         * {@link ClientPacketListener#handleAddEntity(ClientboundAddEntityPacket)}
-         */
         public void handle() {
-//            Helper.LOGGER.info("PortalSyncPacket handle {}", RenderStates.frameIndex);
+            PortalSyncClientHandler.handle(this);
+        }
             
-            ResourceKey<Level> dimension = PortalAPI.clientIntToDimKey(dimensionId);
+        @Override
+        public @NotNull Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    // The server registers the codec and verifies PortalSyncPacket without a ClientLevel.
+    private static final class PortalSyncClientHandler {
+        private static void handle(PortalSyncPacket packet) {
+            ResourceKey<Level> dimension = PortalAPI.clientIntToDimKey(packet.dimensionId);
             ClientLevel world = ClientWorldLoader.getWorld(dimension);
             
-            Entity existing = world.getEntity(id);
+            Entity existing = world.getEntity(packet.id);
             
             if (existing instanceof Portal existingPortal) {
                 // update existing portal (handles default animation)
-                if (!Objects.equals(existingPortal.getUUID(), uuid)) {
-                    LOGGER.error("UUID mismatch when syncing portal {} {}", existingPortal, uuid);
+                if (!Objects.equals(existingPortal.getUUID(), packet.uuid)) {
+                    LOGGER.error("UUID mismatch when syncing portal {} {}", existingPortal, packet.uuid);
                     return;
                 }
                 
-                if (existingPortal.getType() != entityType) {
+                if (existingPortal.getType() != packet.entityType) {
                     LOGGER.error(
-                        "Entity type mismatch when syncing portal {} {}", existingPortal, entityType
+                        "Entity type mismatch when syncing portal {} {}", existingPortal, packet.entityType
                     );
                     return;
                 }
@@ -207,10 +214,10 @@ public class ImmPtlNetworking {
                     LOGGER.info(
                         "[PortalSync] update {} from dest {} {} to pos {},{},{} data {}",
                         existingPortal.getId(), existingPortal.getDestDim().identifier(),
-                        existingPortal.getDestPos(), x, y, z, extraData
+                        existingPortal.getDestPos(), packet.x, packet.y, packet.z, packet.extraData
                     );
                 }
-                existingPortal.acceptDataSync(new Vec3(x, y, z), extraData);
+                existingPortal.acceptDataSync(new Vec3(packet.x, packet.y, packet.z), packet.extraData);
                 if (DEBUG_PORTAL_SYNC) {
                     LOGGER.info(
                         "[PortalSync] after update {} dest {} {} origin {}",
@@ -222,22 +229,22 @@ public class ImmPtlNetworking {
             else {
                 // spawn new portal
                 if (DEBUG_PORTAL_SYNC) {
-                    LOGGER.info("[PortalSync] spawn {} {} in {} data {}", id, entityType, dimension.identifier(), extraData);
+                    LOGGER.info("[PortalSync] spawn {} {} in {} data {}", packet.id, packet.entityType, dimension.identifier(), packet.extraData);
                 }
-                Entity entity = entityType.create(world, EntitySpawnReason.MOB_SUMMONED);
+                Entity entity = packet.entityType.create(world, EntitySpawnReason.MOB_SUMMONED);
                 Validate.notNull(entity, "Entity type is null");
                 
                 if (!(entity instanceof Portal portal)) {
-                    LOGGER.error("Spawned entity is not a portal. {} {}", entity, entityType);
+                    LOGGER.error("Spawned entity is not a portal. {} {}", entity, packet.entityType);
                     return;
                 }
                 
-                entity.setId(id);
-                entity.setUUID(uuid);
-                entity.syncPacketPositionCodec(x, y, z);
-                entity.snapTo(x, y, z);
+                entity.setId(packet.id);
+                entity.setUUID(packet.uuid);
+                entity.syncPacketPositionCodec(packet.x, packet.y, packet.z);
+                entity.snapTo(packet.x, packet.y, packet.z);
                 
-                portal.readPortalDataFromNbt(extraData);
+                portal.readPortalDataFromNbt(packet.extraData);
                 
                 world.addEntity(entity);
                 
@@ -248,11 +255,6 @@ public class ImmPtlNetworking {
                     LOGGER.info("Portal loaded to client {}", portal);
                 }
             }
-        }
-        
-        @Override
-        public @NotNull Type<? extends CustomPacketPayload> type() {
-            return TYPE;
         }
     }
     

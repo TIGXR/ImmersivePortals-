@@ -116,7 +116,7 @@ public class GlobalPortalStorage extends SavedData {
         });
         
         if (!O_O.isDedicatedServer()) {
-            initClient();
+            ClientOnly.initClient();
         }
     }
     
@@ -163,20 +163,6 @@ public class GlobalPortalStorage extends SavedData {
         }
         catch (Exception e) {
             LOGGER.error("Failed to migrate the global portal data of {}", world.dimension().identifier(), e);
-        }
-    }
-    
-    private static void initClient() {
-        IPCGlobal.CLIENT_CLEANUP_EVENT.register(GlobalPortalStorage::onClientCleanup);
-    }
-    
-    private static void onClientCleanup() {
-        if (ClientWorldLoader.getIsInitialized()) {
-            for (ClientLevel clientWorld : ClientWorldLoader.getClientWorlds()) {
-                for (Portal globalPortal : getGlobalPortals(clientWorld)) {
-                    globalPortal.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
-                }
-            }
         }
     }
     
@@ -383,28 +369,7 @@ public class GlobalPortalStorage extends SavedData {
     }
     
     public static void receiveGlobalPortalSync(ResourceKey<Level> dimension, CompoundTag compoundTag) {
-        ClientLevel world = ClientWorldLoader.getWorld(dimension);
-        
-        List<Portal> oldGlobalPortals = ((IEClientWorld) world).ip_getGlobalPortals();
-        if (oldGlobalPortals != null) {
-            for (Portal p : oldGlobalPortals) {
-                p.remove(Entity.RemovalReason.KILLED);
-            }
-        }
-        
-        List<Portal> newPortals = getPortalsFromTag(compoundTag, world);
-        for (Portal p : newPortals) {
-            p.myUnsetRemoved();
-            p.isGlobalPortal = true;
-            
-            Validate.isTrue(p.isPortalValid());
-            
-            ClientWorldLoader.getWorld(p.getDestDim());
-        }
-        
-        ((IEClientWorld) world).ip_setGlobalPortals(newPortals);
-        
-        LOGGER.info("Global Portals Updated {}", dimension.identifier());
+        ClientOnly.receiveGlobalPortalSync(dimension, compoundTag);
     }
     
     public static void convertNormalPortalIntoGlobalPortal(Portal portal) {
@@ -442,7 +407,7 @@ public class GlobalPortalStorage extends SavedData {
     public static List<Portal> getGlobalPortals(Level world) {
         List<Portal> result;
         if (world.isClientSide()) {
-            result = CHelper.getClientGlobalPortal(world);
+            result = ClientOnly.getClientGlobalPortals(world);
         }
         else if (world instanceof ServerLevel) {
             result = get(((ServerLevel) world)).data;
@@ -451,5 +416,50 @@ public class GlobalPortalStorage extends SavedData {
             result = null;
         }
         return result != null ? result : Collections.emptyList();
+    }
+
+    private static final class ClientOnly {
+        private static void initClient() {
+            IPCGlobal.CLIENT_CLEANUP_EVENT.register(ClientOnly::onClientCleanup);
+        }
+
+        private static void onClientCleanup() {
+            if (ClientWorldLoader.getIsInitialized()) {
+                for (ClientLevel clientWorld : ClientWorldLoader.getClientWorlds()) {
+                    for (Portal globalPortal : getGlobalPortals(clientWorld)) {
+                        globalPortal.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+                    }
+                }
+            }
+        }
+
+        private static void receiveGlobalPortalSync(ResourceKey<Level> dimension, CompoundTag compoundTag) {
+            ClientLevel world = ClientWorldLoader.getWorld(dimension);
+
+            List<Portal> oldGlobalPortals = ((IEClientWorld) world).ip_getGlobalPortals();
+            if (oldGlobalPortals != null) {
+                for (Portal p : oldGlobalPortals) {
+                    p.remove(Entity.RemovalReason.KILLED);
+                }
+            }
+
+            List<Portal> newPortals = getPortalsFromTag(compoundTag, world);
+            for (Portal p : newPortals) {
+                p.myUnsetRemoved();
+                p.isGlobalPortal = true;
+
+                Validate.isTrue(p.isPortalValid());
+
+                ClientWorldLoader.getWorld(p.getDestDim());
+            }
+
+            ((IEClientWorld) world).ip_setGlobalPortals(newPortals);
+
+            LOGGER.info("Global Portals Updated {}", dimension.identifier());
+        }
+
+        private static List<Portal> getClientGlobalPortals(Level world) {
+            return CHelper.getClientGlobalPortal(world);
+        }
     }
 }

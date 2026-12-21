@@ -26,6 +26,12 @@ public class ScaleUtils {
     
     public static void onClientPlayerTeleported(Portal portal) {
         if (portal.hasScaling() && portal.isTeleportChangesScale()) {
+            ClientOnly.onClientPlayerTeleported(portal);
+        }
+    }
+
+    private static final class ClientOnly {
+        private static void onClientPlayerTeleported(Portal portal) {
             Minecraft client = Minecraft.getInstance();
             
             LocalPlayer player = client.player;

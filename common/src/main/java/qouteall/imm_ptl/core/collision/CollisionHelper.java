@@ -388,7 +388,7 @@ public class CollisionHelper {
     @Deprecated
     public static Level getWorld(boolean isClient, ResourceKey<Level> dimension) {
         if (isClient) {
-            return CHelper.getClientWorld(dimension);
+            return ClientOnly.getClientWorld(dimension);
         }
         else {
             return MiscHelper.getServer().getLevel(dimension);
@@ -440,17 +440,7 @@ public class CollisionHelper {
     }
     
     public static void tickClient() {
-        updateClientCollidingStatus();
-        
-        updateClientStagnateStatus();
-    }
-    
-    private static void updateClientCollidingStatus() {
-        if (ClientWorldLoader.getIsInitialized()) {
-            for (ClientLevel world : ClientWorldLoader.getClientWorlds()) {
-                updateCollidingPortalForWorld(world, 0);
-            }
-        }
+        ClientOnly.tickClient();
     }
     
     /**
@@ -515,22 +505,41 @@ public class CollisionHelper {
         limitedLogger.log("client movement stagnated");
     }
     
-    private static void updateClientStagnateStatus() {
-        if (thisTickStagnate && lastTickStagnate) {
-            Minecraft.getInstance().gui.setOverlayMessage(
-                Component.translatable("imm_ptl.stagnate_movement"),
-                false
-            );
+    private static final class ClientOnly {
+        private static Level getClientWorld(ResourceKey<Level> dimension) {
+            return CHelper.getClientWorld(dimension);
         }
-        else if (!thisTickStagnate && lastTickStagnate) {
-            Minecraft.getInstance().gui.setOverlayMessage(
-                Component.literal(""),
-                false
-            );
+
+        private static void tickClient() {
+            updateClientCollidingStatus();
+            updateClientStagnateStatus();
+        }
+
+        private static void updateClientCollidingStatus() {
+            if (ClientWorldLoader.getIsInitialized()) {
+                for (ClientLevel world : ClientWorldLoader.getClientWorlds()) {
+                    updateCollidingPortalForWorld(world, 0);
+                }
+            }
         }
         
-        lastTickStagnate = thisTickStagnate;
-        thisTickStagnate = false;
+        private static void updateClientStagnateStatus() {
+            if (thisTickStagnate && lastTickStagnate) {
+                Minecraft.getInstance().gui.setOverlayMessage(
+                    Component.translatable("imm_ptl.stagnate_movement"),
+                    false
+                );
+            }
+            else if (!thisTickStagnate && lastTickStagnate) {
+                Minecraft.getInstance().gui.setOverlayMessage(
+                    Component.literal(""),
+                    false
+                );
+            }
+
+            lastTickStagnate = thisTickStagnate;
+            thisTickStagnate = false;
+        }
     }
     
     @Nullable
