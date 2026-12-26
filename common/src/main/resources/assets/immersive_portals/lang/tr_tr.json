@@ -256,6 +256,8 @@
   "imm_ptl.wand.copy.prompt.copy_or_cut": "Portalı kopyalamak için %s kullanın. Portalı kesmek için %s kullanın",
   "imm_ptl.wand.copy.prompt.select_portal": "Kopyalamak/kesmek için bir portal seçin",
   "imm_ptl.wand.copy.prompt.place_portal": "Portalı yerleştirmek için %s kullanın\nPortalı atmak için %s kullanın",
+  "imm_ptl.wand.copy.out_of_range": "Portalın merkezi en fazla %s blok uzağınızda olmalıdır.",
+  "imm_ptl.wand.copy.glass_mirror": "Cam aynalar bloklarına bağlıdır ve kopyalanamaz veya kesilemez.",
   "imm_ptl.wand.settings_1": "Portal Asası Ayarları:",
   "imm_ptl.wand.settings_2": "Bunları tıklamak üzere fareyi serbest bırakmak için %s düğmesine basın.",
   "imm_ptl.wand.settings_alignment": "İmleç Hizalama: ",

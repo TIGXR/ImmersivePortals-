@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.UUID;
 
 @Config(name = "immersive_portals")
 public class IPConfig {
@@ -178,13 +179,32 @@ public class IPConfig {
         }
         if (loaded == null) {
             loaded = new IPConfig();
-            loaded.saveToPath(configPath);
+            if (Files.notExists(configPath) || backupInvalidConfig(configPath)) {
+                loaded.saveToPath(configPath);
+            }
         }
         if (loaded.disabledWarnings == null) {
             loaded.disabledWarnings = new HashSet<>();
         }
         instance = loaded;
         return loaded;
+    }
+
+    private static boolean backupInvalidConfig(Path path) {
+        if (!Files.isRegularFile(path)) {
+            return false;
+        }
+        Path backup = path.resolveSibling(path.getFileName() + ".invalid-" + UUID.randomUUID() + ".bak");
+        try {
+            // Keep the exact input, including truncated JSON or invalid UTF-8.
+            Files.copy(path, backup);
+            Helper.log("Backed up unreadable Immersive Portals config to " + backup);
+            return true;
+        }
+        catch (IOException e) {
+            Helper.err("Cannot back up " + path + ". Leaving the file untouched: " + e);
+            return false;
+        }
     }
 
     public static IPConfig getConfig() {

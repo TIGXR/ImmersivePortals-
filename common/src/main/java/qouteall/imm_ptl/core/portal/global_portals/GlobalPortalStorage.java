@@ -48,6 +48,7 @@ import qouteall.q_misc_util.my_util.ValueTagBridge;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -176,21 +177,32 @@ public class GlobalPortalStorage extends SavedData {
             world -> {
                 GlobalPortalStorage storage = get(world);
                 if (!storage.data.isEmpty()) {
-                    Packet<ClientCommonPacketListener> packet = createSyncPacket(world, storage);
-                    player.connection.send(packet);
+                    player.connection.send(storage.createSyncPacket(world, storage.visibleTo(player)));
                 }
             }
         );
         
     }
     
+    private List<Portal> visibleTo(ServerPlayer player) {
+        return data.stream().filter(portal -> portal.broadcastToPlayer(player)).toList();
+    }
+
+    /** A packet without a particular recipient may only contain public portals. */
     public static Packet<ClientCommonPacketListener> createSyncPacket(
         ServerLevel world, GlobalPortalStorage storage
+    ) {
+        List<Portal> publicPortals = storage.data.stream().filter(p -> p.specificPlayerId == null).toList();
+        return storage.createSyncPacket(world, publicPortals);
+    }
+
+    private Packet<ClientCommonPacketListener> createSyncPacket(
+        ServerLevel world, List<Portal> visible
     ) {
         return IPPlatform.get().createS2CPacket(
             new ImmPtlNetworking.GlobalPortalSyncPacket(
                 PortalAPI.serverDimKeyToInt(world.getServer(), world.dimension()),
-                storage.saveToTag()
+                saveToTag(visible)
             )
         );
     }
@@ -232,10 +244,12 @@ public class GlobalPortalStorage extends SavedData {
     private void syncToAllPlayers() {
         ServerLevel currWorld = world.get();
         Validate.notNull(currWorld);
-        Packet packet = createSyncPacket(currWorld, this);
-        McHelper.getRawPlayerList().forEach(
-            player -> player.connection.send(packet)
-        );
+        // Reuse one packet per distinct view. An empty view clears previously visible portals.
+        var packets = new HashMap<List<Portal>, Packet<ClientCommonPacketListener>>();
+        for (ServerPlayer player : currWorld.getServer().getPlayerList().getPlayers()) {
+            var packet = packets.computeIfAbsent(visibleTo(player), portals -> createSyncPacket(currWorld, portals));
+            player.connection.send(packet);
+        }
     }
     
     public void fromNbt(CompoundTag tag) {
@@ -311,15 +325,18 @@ public class GlobalPortalStorage extends SavedData {
     
     // replaces the old SavedData#save override
     public @NotNull CompoundTag saveToTag() {
+        // The world save must always retain every owner's portals.
+        return saveToTag(data);
+    }
+
+    private CompoundTag saveToTag(List<Portal> portals) {
         CompoundTag tag = new CompoundTag();
-        if (data == null) {
+        if (portals == null) {
             return tag;
         }
-        
+
         ListTag listTag = new ListTag();
-        ServerLevel currWorld = world.get();
-        
-        for (Portal portal : data) {
+        for (Portal portal : portals) {
             CompoundTag portalTag = new CompoundTag();
             ValueTagBridge.saveEntityToTag(portal, portalTag);
             portalTag.putString(

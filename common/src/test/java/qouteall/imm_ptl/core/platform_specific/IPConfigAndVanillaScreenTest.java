@@ -28,6 +28,24 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class IPConfigAndVanillaScreenTest {
+    @Test
+    void malformedSettingsAreRecoverableBeforeDefaultsAreSaved(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("immersive_portals.json");
+        String broken = "{\"maxPortalLayer\":8,\"dimStackPreset\":{}";
+        for (String invalid : List.of(broken, "null")) {
+            Files.writeString(file, invalid);
+            assertEquals(2, IPConfig.loadConfig(file).maxPortalLayer);
+            assertTrue(Files.readString(file).contains("maxPortalLayer"));
+        }
+        IPConfig.loadConfig(file);
+        try (var entries = Files.list(dir)) {
+            var backups = entries.filter(p -> p.toString().endsWith(".bak")).toList();
+            assertEquals(2, backups.size());
+            assertEquals(Set.of(broken, "null"), Set.of(
+                Files.readString(backups.get(0)), Files.readString(backups.get(1))
+            ));
+        }
+    }
 
     @Test
     void jsonRoundTripPreservesAllEditedFieldsAndClampsBounds(@TempDir Path tempDir) {

@@ -8,7 +8,7 @@ modId = "dimlib"
 version = "${version}"
 displayName = "DimLib"
 displayURL = "https://github.com/iPortalTeam/DimLib"
-logoFile = "assets/dimlib/icon.png"
+iconFile = "assets/dimlib/icon.png"
 authors = "qouteall"
 description = '''
 Adds the functionality of dynamically adding and removing dimensions.

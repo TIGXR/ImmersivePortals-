@@ -256,6 +256,8 @@
   "imm_ptl.wand.copy.prompt.copy_or_cut": "Используйте %s, чтобы скопировать портал. Используйте %s, чтобы вырезать портал",
   "imm_ptl.wand.copy.prompt.select_portal": "Выберите портал для копирования/вырезания",
   "imm_ptl.wand.copy.prompt.place_portal": "Используйте %s, чтобы поставить портал\nИспользуйте %s, чтобы удалить портал",
+  "imm_ptl.wand.copy.out_of_range": "Центр портала должен быть не дальше %s блоков от вас.",
+  "imm_ptl.wand.copy.glass_mirror": "Стеклянные зеркала привязаны к блокам. Их нельзя копировать или вырезать.",
   "imm_ptl.wand.settings_1": "Настройки портального жезла:",
   "imm_ptl.wand.settings_2": "Нажмите %s , чтобы освободить мышку, чтобы нажать на них.",
   "imm_ptl.wand.settings_alignment": "Выравнивание курсора: ",

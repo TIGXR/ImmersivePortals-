@@ -44,6 +44,12 @@ public class ChunkVisibility {
         return renderDistance / 3;
     }
     
+    // Enlarging the view can require more terrain, never less than a normal portal.
+    // In particular a small 3x portal must not round down to the arrival chunk alone.
+    static int getUpscaledLoadingDistance(int renderDistance, double destinationSize) {
+        return Math.max(renderDistance, (int) (destinationSize * 1.4 / 16));
+    }
+
     private static int getCappedLoadingDistance(
         Portal portal, ServerPlayer player, int targetLoadingDistance
     ) {
@@ -78,6 +84,9 @@ public class ChunkVisibility {
         );
         
         for (Portal globalPortal : GlobalPortalStorage.getGlobalPortals(world)) {
+            if (!predicate.test(globalPortal)) {
+                continue;
+            }
             double distance = globalPortal.getDistanceToNearestPointInPortal(pos);
             if (distance < radiusChunksForGlobalPortals * 16) {
                 result.add(globalPortal);
@@ -126,7 +135,7 @@ public class ChunkVisibility {
             
             // load more for up scaling portal
             if (portal.getScaling() > 2 && distance < 5) {
-                loadDistance = (int) ((portal.getDestAreaRadiusEstimation() * 1.4) / 16);
+                loadDistance = getUpscaledLoadingDistance(loadDistance, portal.getDestAreaRadiusEstimation());
             }
             
             return new ChunkLoader(

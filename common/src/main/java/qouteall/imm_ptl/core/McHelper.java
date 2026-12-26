@@ -460,7 +460,13 @@ public class McHelper {
         @SuppressWarnings("unchecked")
         Packet<? super net.minecraft.network.protocol.game.ClientGamePacketListener> clientPacket =
             (Packet<? super net.minecraft.network.protocol.game.ClientGamePacketListener>) packet;
-        entityTracker.sendToTrackingPlayersAndSelf(clientPacket);
+        if (entity instanceof Portal portal) {
+            // Access can change between periodic tracking updates.
+            entityTracker.sendToTrackingPlayersFiltered(clientPacket, portal::broadcastToPlayer);
+        }
+        else {
+            entityTracker.sendToTrackingPlayersAndSelf(clientPacket);
+        }
     }
     
     //it's a little bit incorrect with corner glass pane
