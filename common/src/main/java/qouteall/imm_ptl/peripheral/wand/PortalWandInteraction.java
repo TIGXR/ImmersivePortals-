@@ -23,6 +23,8 @@ import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.IPPerServerInfo;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.platform_specific.IPConfig;
+import qouteall.imm_ptl.core.portal.BreakableMirror;
+import qouteall.imm_ptl.core.portal.Mirror;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.portal.PortalExtension;
 import qouteall.imm_ptl.core.portal.PortalManipulation;
@@ -32,7 +34,6 @@ import qouteall.imm_ptl.core.portal.util.PortalLocalXYNormalized;
 import qouteall.imm_ptl.peripheral.CommandStickItem;
 import qouteall.q_misc_util.my_util.DQuaternion;
 import qouteall.q_misc_util.my_util.Plane;
-import qouteall.q_misc_util.my_util.Range;
 
 import java.util.List;
 import java.util.UUID;
@@ -41,6 +42,7 @@ import java.util.WeakHashMap;
 public class PortalWandInteraction {
     
     private static final double SIZE_LIMIT = 64;
+    static final int COPY_PLACEMENT_RANGE = 64;
     
     private static final Logger LOGGER = LogUtils.getLogger();
     
@@ -119,6 +121,49 @@ public class PortalWandInteraction {
         }
     }
     
+    static boolean arePerpendicular(Vec3 horizontalUnitAxis, Vec3 verticalUnitAxis) {
+        return Math.abs(horizontalUnitAxis.dot(verticalUnitAxis)) <= 0.001;
+    }
+
+    static boolean sidesOverlap(ProtoPortalSide first, ProtoPortalSide second) {
+        if (first.dimension != second.dimension) {
+            return false;
+        }
+
+        Vec3 firstWidth = first.getHorizontalAxis();
+        Vec3 firstHeight = first.getVerticalAxis();
+        Vec3 secondWidth = second.getHorizontalAxis();
+        Vec3 secondHeight = second.getVerticalAxis();
+        Vec3 firstNormal = firstWidth.normalize().cross(firstHeight.normalize()).normalize();
+        Vec3 secondNormal = secondWidth.normalize().cross(secondHeight.normalize()).normalize();
+        Vec3 centerDelta = second.leftBottom.subtract(first.leftBottom).add(
+            secondWidth.add(secondHeight).subtract(firstWidth).subtract(firstHeight).scale(0.5)
+        );
+
+        // Measure the farthest corner from each plane. A shared edge on tilted
+        // sides must give the same answer regardless of which anchor came first.
+        if (firstNormal.cross(secondNormal).lengthSqr() > 1.0e-6
+            || !liesInPlane(centerDelta, secondWidth, secondHeight, firstNormal)
+            || !liesInPlane(centerDelta, firstWidth, firstHeight, secondNormal)) {
+            return false;
+        }
+
+        // Separating axis test. A shared edge alone is not an overlap.
+        for (Vec3 axis : List.of(firstWidth, firstHeight, secondWidth, secondHeight)) {
+            double firstRadius = (Math.abs(firstWidth.dot(axis)) + Math.abs(firstHeight.dot(axis))) * 0.5;
+            double secondRadius = (Math.abs(secondWidth.dot(axis)) + Math.abs(secondHeight.dot(axis))) * 0.5;
+            if (Math.abs(centerDelta.dot(axis)) >= firstRadius + secondRadius) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean liesInPlane(Vec3 centerDelta, Vec3 width, Vec3 height, Vec3 normal) {
+        double radius = (Math.abs(width.dot(normal)) + Math.abs(height.dot(normal))) * 0.5;
+        return Math.abs(centerDelta.dot(normal)) + radius < 0.001;
+    }
+
     private static void handleFinishPortalCreation(ServerPlayer player, ProtoPortal protoPortal) {
         Validate.isTrue(protoPortal.firstSide != null);
         Validate.isTrue(protoPortal.secondSide != null);
@@ -153,7 +198,7 @@ public class PortalWandInteraction {
             return;
         }
         
-        if (firstSideHorizontalUnitAxis.dot(firstSideVerticalUnitAxis) > 0.001) {
+        if (!arePerpendicular(firstSideHorizontalUnitAxis, firstSideVerticalUnitAxis)) {
             player.sendSystemMessage(Component.literal("The horizontal and vertical axis are not perpendicular in first side"));
             LOGGER.error("The horizontal and vertical axis are not perpendicular in first side");
             return;
@@ -178,7 +223,7 @@ public class PortalWandInteraction {
             return;
         }
         
-        if (secondSideHorizontalUnitAxis.dot(secondSideVerticalUnitAxis) > 0.001) {
+        if (!arePerpendicular(secondSideHorizontalUnitAxis, secondSideVerticalUnitAxis)) {
             player.sendSystemMessage(Component.literal("The horizontal and vertical axis are not perpendicular in second side"));
             LOGGER.error("The horizontal and vertical axis are not perpendicular in second side");
             return;
@@ -196,47 +241,7 @@ public class PortalWandInteraction {
             return;
         }
         
-        boolean overlaps = false;
-        if (firstSideDimension == secondSideDimension) {
-            Vec3 firstSideNormal = firstSideHorizontalUnitAxis.cross(firstSideVerticalUnitAxis);
-            Vec3 secondSideNormal = secondSideHorizontalUnitAxis.cross(secondSideVerticalUnitAxis);
-            
-            // check orientation overlap
-            if (Math.abs(firstSideNormal.dot(secondSideNormal)) > 0.99) {
-                // check plane overlap
-                if (Math.abs(firstSideLeftBottom.subtract(secondSideLeftBottom).dot(firstSideNormal)) < 0.001) {
-                    // check portal area overlap
-                    
-                    Vec3 coordCenter = firstSideLeftBottom;
-                    Vec3 coordX = firstSideHorizontalAxis;
-                    Vec3 coordY = firstSideVerticalAxis;
-                    
-                    Range firstSideXRange = Range.createUnordered(
-                        firstSideLeftBottom.subtract(coordCenter).dot(coordX),
-                        firstSideRightBottom.subtract(coordCenter).dot(coordX)
-                    );
-                    Range firstSideYRange = Range.createUnordered(
-                        firstSideLeftBottom.subtract(coordCenter).dot(coordY),
-                        firstSideLeftUp.subtract(coordCenter).dot(coordY)
-                    );
-                    
-                    Range secondSideXRange = Range.createUnordered(
-                        secondSideLeftBottom.subtract(coordCenter).dot(coordX),
-                        secondSideRightBottom.subtract(coordCenter).dot(coordX)
-                    );
-                    Range secondSideYRange = Range.createUnordered(
-                        secondSideLeftBottom.subtract(coordCenter).dot(coordY),
-                        secondSideLeftUp.subtract(coordCenter).dot(coordY)
-                    );
-                    
-                    if (firstSideXRange.intersect(secondSideXRange) != null &&
-                        firstSideYRange.intersect(secondSideYRange) != null
-                    ) {
-                        overlaps = true;
-                    }
-                }
-            }
-        }
+        boolean overlaps = sidesOverlap(protoPortal.firstSide, protoPortal.secondSide);
         
         Portal portal = Portal.ENTITY_TYPE.create(McHelper.getServerWorld(firstSideDimension), net.minecraft.world.entity.EntitySpawnReason.MOB_SUMMONED);
         Validate.notNull(portal);
@@ -618,6 +623,7 @@ public class PortalWandInteraction {
         
         double newWidth;
         double newHeight;
+        double newThickness = originalState.thickness();
         if (lockWidth && lockHeight) {
             newWidth = originalState.width();
             newHeight = originalState.height();
@@ -678,6 +684,7 @@ public class PortalWandInteraction {
                 double scaling = newOffsetLen / originalOffsetLen;
                 newWidth = originalState.width() * scaling;
                 newHeight = originalState.height() * scaling;
+                newThickness *= scaling;
             }
         }
         
@@ -690,7 +697,7 @@ public class PortalWandInteraction {
         Vec3 newOrigin = lockedPos.subtract(newLockedPosOffset);
         
         UnilateralPortalState newPortalState = new UnilateralPortalState(
-            originalState.dimension(), newOrigin, newOrientation, newWidth, newHeight
+            originalState.dimension(), newOrigin, newOrientation, newWidth, newHeight, newThickness
         );
         return new OneLockDraggingResult(
             newPortalState, rotation.getRotatingAxis()
@@ -748,13 +755,28 @@ public class PortalWandInteraction {
     ) {
     }
     
-    private record CopyingSession(
-        PortalState portalState, CompoundTag portalData, boolean isCut,
-        boolean hasFlipped, boolean hasReverse, boolean hasParallel
-        // TODO store animation view
-    ) {
+    // Entity names are outside portal NBT, and linked faces can have distinct accessors.
+    private record LinkedFace(@Nullable Component name, @Nullable UUID accessor) {
+        static @Nullable LinkedFace of(@Nullable Portal portal) {
+            return portal == null ? null : new LinkedFace(portal.getCustomName(), portal.specificPlayerId);
+        }
+
+        void restore(Portal portal) {
+            portal.setCustomName(name);
+            portal.specificPlayerId = accessor;
+        }
     }
-    
+
+    private record CopyingSession(
+        PortalState portalState, CompoundTag portalData, boolean isCut, @Nullable Component name,
+        @Nullable LinkedFace flipped, @Nullable LinkedFace reverse, @Nullable LinkedFace parallel
+    ) {}
+
+    static @Nullable Component copyCutWarning(Portal portal) {
+        // BreakableMirror stores its wall at absolute block positions.
+        return portal instanceof BreakableMirror ? Component.translatable("imm_ptl.wand.copy.glass_mirror") : null;
+    }
+
     private static final WeakHashMap<ServerPlayer, CopyingSession> copyingSessionMap = new WeakHashMap<>();
     
     public static void handleCopyCutPortal(ServerPlayer player, UUID portalId, boolean isCut) {
@@ -765,27 +787,19 @@ public class PortalWandInteraction {
             return;
         }
         
-        PortalState portalState = portal.getPortalState();
-        CompoundTag portalData = portal.writePortalDataToNbt();
-        
-        Portal flipped = null;
-        Portal reverse = null;
-        Portal parallel = null;
-        
+        Component warning = copyCutWarning(portal);
+        if (warning != null) {
+            player.sendSystemMessage(warning);
+            return;
+        }
+
         PortalExtension ext = PortalExtension.get(portal);
-        if (ext.flippedPortal != null) {
-            flipped = ext.flippedPortal;
-        }
-        if (ext.reversePortal != null) {
-            reverse = ext.reversePortal;
-        }
-        if (ext.parallelPortal != null) {
-            parallel = ext.parallelPortal;
-        }
-        
+        Portal flipped = ext.flippedPortal;
+        Portal reverse = ext.reversePortal;
+        Portal parallel = ext.parallelPortal;
         CopyingSession copyingSession = new CopyingSession(
-            portalState, portalData, isCut,
-            flipped != null, reverse != null, parallel != null
+            portal.getPortalState(), portal.writePortalDataToNbt(), isCut, portal.getCustomName(),
+            LinkedFace.of(flipped), LinkedFace.of(reverse), LinkedFace.of(parallel)
         );
         copyingSessionMap.put(player, copyingSession);
         
@@ -803,7 +817,21 @@ public class PortalWandInteraction {
         }
     }
     
+    static boolean isCopyPlacementInRange(Vec3 playerPosition, Vec3 portalCenter) {
+        return playerPosition.distanceToSqr(portalCenter) <= COPY_PLACEMENT_RANGE * COPY_PLACEMENT_RANGE;
+    }
+
+    static Component copyPlacementRangeWarning() {
+        return Component.translatable("imm_ptl.wand.copy.out_of_range", COPY_PLACEMENT_RANGE);
+    }
+
     private static void handleConfirmCopyCut(ServerPlayer player, Vec3 origin, DQuaternion rawOrientation) {
+        // A cut already removed the original portal. Keep the clipboard on a rejected placement.
+        if (!isCopyPlacementInRange(player.position(), origin)) {
+            player.sendSystemMessage(copyPlacementRangeWarning());
+            return;
+        }
+
         CopyingSession copyingSession = copyingSessionMap.remove(player);
         
         if (copyingSession == null) {
@@ -813,65 +841,92 @@ public class PortalWandInteraction {
         
         DQuaternion orientation = rawOrientation.fixFloatingPointErrorAccumulation();
         
-        if (player.position().distanceToSqr(origin) > 64 * 64) {
-            player.sendSystemMessage(Component.literal("Too far away from the portal"));
-            return;
-        }
-        
-        Portal portal = Portal.ENTITY_TYPE.create(player.level(), EntitySpawnReason.LOAD);
+        PortalState original = copyingSession.portalState;
+        Portal portal = original.isMirror
+            ? Mirror.ENTITY_TYPE.create(player.level(), EntitySpawnReason.LOAD)
+            : Portal.ENTITY_TYPE.create(player.level(), EntitySpawnReason.LOAD);
         assert portal != null;
-        
         portal.readPortalDataFromNbt(copyingSession.portalData);
-        
-        PortalState originalPortalState = copyingSession.portalState;
-        
-        UnilateralPortalState originalThisSide = originalPortalState.getThisSideState();
-        UnilateralPortalState originalOtherSide = originalPortalState.getOtherSideState();
-        
-        UnilateralPortalState newThisSide = new UnilateralPortalState(
-            player.level().dimension(),
-            origin,
-            orientation,
-            originalThisSide.width(), originalThisSide.height()
-        );
-        
-        portal.setPortalState(UnilateralPortalState.combine(
-            newThisSide, originalOtherSide
-        ));
+
+        if (portal instanceof Mirror) {
+            // combine() assumes two portal faces and adds a flip. A mirror instead
+            // reflects in its own plane and carries its local rotation with it.
+            DQuaternion turn = orientation.hamiltonProduct(original.orientation.getConjugated());
+            portal.setOriginPos(origin);
+            portal.setOrientationRotation(orientation);
+            portal.setRotationTransformationD(turn.hamiltonProduct(original.rotation)
+                .hamiltonProduct(turn.getConjugated()).fixFloatingPointErrorAccumulation());
+            if (original.fromWorld == original.toWorld && original.fromPos.equals(original.toPos)) {
+                portal.setDestDim(player.level().dimension());
+                portal.setDestination(origin);
+            }
+        }
+        else {
+            UnilateralPortalState newThisSide = new UnilateralPortalState(
+                player.level().dimension(), origin, orientation,
+                original.width, original.height, original.thickness
+            );
+            portal.setPortalState(UnilateralPortalState.combine(newThisSide, original.getOtherSideState()));
+        }
         portal.resetAnimationReferenceState(true, false);
         
         if (copyingSession.isCut()) {
-            McHelper.spawnServerEntity(portal);
-            
-            if (copyingSession.hasFlipped) {
-                Portal flippedPortal = PortalManipulation.createFlippedPortal(portal, Portal.ENTITY_TYPE);
-                flippedPortal.resetAnimationReferenceState(true, false);
-                McHelper.spawnServerEntity(flippedPortal);
+            portal.setCustomName(copyingSession.name);
+            Portal flipped = null;
+            Portal reverse = null;
+            Portal parallel = null;
+            if (copyingSession.flipped != null) {
+                flipped = PortalManipulation.createFlippedPortal(portal, Portal.ENTITY_TYPE);
+                copyingSession.flipped.restore(flipped);
+                flipped.resetAnimationReferenceState(true, false);
             }
-            
-            if (copyingSession.hasReverse) {
-                Portal reversePortal = PortalManipulation.createReversePortal(portal, Portal.ENTITY_TYPE);
-                reversePortal.resetAnimationReferenceState(false, true);
-                McHelper.spawnServerEntity(reversePortal);
-                
-                if (copyingSession.hasParallel) {
-                    Portal parallelPortal = PortalManipulation.createFlippedPortal(reversePortal, Portal.ENTITY_TYPE);
-                    parallelPortal.resetAnimationReferenceState(false, true);
-                    McHelper.spawnServerEntity(parallelPortal);
+            if (copyingSession.reverse != null || copyingSession.parallel != null) {
+                // A partial cluster may need the reverse geometry without a live reverse face.
+                Portal otherSide = PortalManipulation.createReversePortal(portal, Portal.ENTITY_TYPE);
+                if (copyingSession.reverse != null) {
+                    reverse = otherSide;
+                    copyingSession.reverse.restore(reverse);
+                    reverse.resetAnimationReferenceState(false, true);
+                }
+                if (copyingSession.parallel != null) {
+                    parallel = PortalManipulation.createFlippedPortal(otherSide, Portal.ENTITY_TYPE);
+                    copyingSession.parallel.restore(parallel);
+                    parallel.resetAnimationReferenceState(false, true);
                 }
             }
+
+            // Rebuild explicit links before spawning. Faces with different accessors
+            // deliberately cannot rediscover one another by position.
+            spawnCutFace(portal, flipped, reverse, parallel);
+            spawnCutFace(flipped, portal, parallel, reverse);
+            spawnCutFace(reverse, parallel, portal, flipped);
+            spawnCutFace(parallel, reverse, flipped, portal);
         }
         else {
             PortalExtension.get(portal).bindCluster = false;
             McHelper.spawnServerEntity(portal);
             
-            if (copyingSession.hasFlipped || copyingSession.hasReverse || copyingSession.hasParallel) {
+            if (copyingSession.flipped != null || copyingSession.reverse != null || copyingSession.parallel != null) {
                 player.sendSystemMessage(Component.translatable("imm_ptl.wand.copy.not_copying_cluster"));
                 giveCommandStick(player, "/portal complete_bi_way_bi_faced_portal");
             }
         }
     }
     
+    private static void spawnCutFace(
+        @Nullable Portal face, @Nullable Portal flipped, @Nullable Portal reverse, @Nullable Portal parallel
+    ) {
+        if (face == null) return;
+        PortalExtension ext = PortalExtension.get(face);
+        ext.flippedPortal = flipped;
+        ext.flippedPortalId = flipped == null ? null : flipped.getUUID();
+        ext.reversePortal = reverse;
+        ext.reversePortalId = reverse == null ? null : reverse.getUUID();
+        ext.parallelPortal = parallel;
+        ext.parallelPortalId = parallel == null ? null : parallel.getUUID();
+        McHelper.spawnServerEntity(face);
+    }
+
     private static void handleClearPortalClipboard(ServerPlayer player) {
         copyingSessionMap.remove(player);
     }

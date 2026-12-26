@@ -54,6 +54,7 @@ import org.slf4j.Logger;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.api.PortalAPI;
+import qouteall.imm_ptl.core.ducks.IETrackedEntity;
 import qouteall.imm_ptl.core.mc_utils.ServerTaskList;
 import qouteall.imm_ptl.core.portal.Mirror;
 import qouteall.imm_ptl.core.portal.Portal;
@@ -686,7 +687,7 @@ public class PortalCommand {
                     context,
                     portal -> {
                         removeMultidestEntry(
-                            context, portal, EntityArgument.getPlayer(context, "player")
+                            context, portal, EntityArgument.getPlayer(context, "player"), false
                         );
                     }
                 ))
@@ -729,42 +730,36 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("set_portal_scale")
-            .then(Commands.argument("scale", DoubleArgumentType.doubleArg(0))
+            .then(Commands.argument("scale", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
                 .executes(context -> processPortalTargetedCommand(
                     context, portal -> {
                         double scale = DoubleArgumentType.getDouble(context, "scale");
                         
-                        portal.setScaling(scale);
-                        
-                        reloadPortal(portal);
+                        applyScale(context, portal, scale);
                     }
                 ))
             )
         );
         
         builder.then(Commands.literal("multiply_portal_scale")
-            .then(Commands.argument("scale", DoubleArgumentType.doubleArg(0))
+            .then(Commands.argument("scale", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
                 .executes(context -> processPortalTargetedCommand(
                     context, portal -> {
                         double scale = DoubleArgumentType.getDouble(context, "scale");
                         
-                        portal.setScaling(portal.getScaling() * scale);
-                        
-                        reloadPortal(portal);
+                        applyScale(context, portal, portal.getScaling() * scale);
                     }
                 ))
             )
         );
         
         builder.then(Commands.literal("divide_portal_scale")
-            .then(Commands.argument("scale", DoubleArgumentType.doubleArg(0))
+            .then(Commands.argument("scale", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
                 .executes(context -> processPortalTargetedCommand(
                     context, portal -> {
                         double scale = DoubleArgumentType.getDouble(context, "scale");
                         
-                        portal.setScaling(portal.getScaling() / scale);
-                        
-                        reloadPortal(portal);
+                        applyScale(context, portal, portal.getScaling() / scale);
                     }
                 ))
             )
@@ -875,12 +870,16 @@ public class PortalCommand {
         );
         
         builder.then(Commands.literal("set_portal_size")
-            .then(Commands.argument("width", DoubleArgumentType.doubleArg(0))
-                .then(Commands.argument("height", DoubleArgumentType.doubleArg(0))
+            .then(Commands.argument("width", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
+                .then(Commands.argument("height", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
                     .executes(context -> processPortalTargetedCommand(context, portal -> {
                         double width = DoubleArgumentType.getDouble(context, "width");
                         double height = DoubleArgumentType.getDouble(context, "height");
                         
+                        if (!PortalCommandChecks.validSize(width, height, portal.getScaling())) {
+                            context.getSource().sendFailure(Component.literal("Invalid portal size or scaled dimensions"));
+                            return;
+                        }
                         portal.setWidth(width);
                         portal.setHeight(height);
                         portal.setPortalShapeToDefault();
@@ -1201,8 +1200,8 @@ public class PortalCommand {
         LiteralArgumentBuilder<CommandSourceStack> builder
     ) {
         builder.then(Commands.literal("cb_make_portal")
-            .then(Commands.argument("width", DoubleArgumentType.doubleArg())
-                .then(Commands.argument("height", DoubleArgumentType.doubleArg())
+            .then(Commands.argument("width", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
+                .then(Commands.argument("height", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
                     .then(Commands.argument("from", EntityArgument.entity())
                         .then(Commands.argument("to", EntityArgument.entity())
                             .executes(context -> {
@@ -1427,8 +1426,8 @@ public class PortalCommand {
         
         // By LoganDark :D
         builder.then(Commands.literal("make_portal")
-            .then(Commands.argument("width", DoubleArgumentType.doubleArg())
-                .then(Commands.argument("height", DoubleArgumentType.doubleArg())
+            .then(Commands.argument("width", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
+                .then(Commands.argument("height", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
                     .then(Commands.argument("to", DimensionArgument.dimension())
                         .then(Commands.argument("dest", Vec3Argument.vec3(false))
                             .executes(PortalCommand::placePortalAbsolute)
@@ -1495,7 +1494,7 @@ public class PortalCommand {
         builder.then(Commands.literal("create_scaled_box_view")
             .then(Commands.argument("p1", BlockPosArgument.blockPos())
                 .then(Commands.argument("p2", BlockPosArgument.blockPos())
-                    .then(Commands.argument("scale", DoubleArgumentType.doubleArg())
+                    .then(Commands.argument("scale", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
                         .then(Commands.argument("placeTargetEntity", EntityArgument.entity())
                             .then(Commands.argument("biWay", BoolArgumentType.bool())
                                 .executes(context -> {
@@ -1533,7 +1532,7 @@ public class PortalCommand {
         builder.then(Commands.literal("create_scaled_box_view_optimized")
             .then(Commands.argument("p1", BlockPosArgument.blockPos())
                 .then(Commands.argument("p2", BlockPosArgument.blockPos())
-                    .then(Commands.argument("scale", DoubleArgumentType.doubleArg())
+                    .then(Commands.argument("scale", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
                         .then(Commands.argument("placeTargetEntity", EntityArgument.entity())
                             .executes(context -> {
                                 BlockPos bp1 = BlockPosArgument.getSpawnablePos(context, "p1");
@@ -1732,7 +1731,7 @@ public class PortalCommand {
         builder.then(Commands.literal("scale_portals_relative_to_point")
             .then(Commands.argument("portals", EntityArgument.entities())
                 .then(Commands.argument("origin", Vec3Argument.vec3())
-                    .then(Commands.argument("scale", DoubleArgumentType.doubleArg())
+                    .then(Commands.argument("scale", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
                         .executes(context -> {
                             Collection<? extends Entity> portals = EntityArgument.getEntities(context, "portals");
                             Vec3 origin = Vec3Argument.getVec3(context, "origin");
@@ -2138,11 +2137,33 @@ public class PortalCommand {
         sendMessage(context, "Added " + result);
     }
     
+    private static void applyScale(
+        CommandContext<CommandSourceStack> context, Portal portal, double scale
+    ) {
+        // Check the computed result, too. Two positive operands can overflow or underflow.
+        if (!PortalCommandChecks.validSize(portal.getWidth(), portal.getHeight(), scale)) {
+            context.getSource().sendFailure(Component.literal("Invalid portal scale or scaled dimensions"));
+            return;
+        }
+        portal.setScaling(scale);
+        reloadPortal(portal);
+    }
+
+    private static void syncSpecificAccessor(Portal portal) {
+        // Refresh existing viewers first, then unpair former viewers and spawn for new ones.
+        portal.reloadAndSyncToClient();
+        var tracker = McHelper.getIEChunkMap(portal.getOriginDim()).ip_getEntityTrackerMap().get(portal.getId());
+        if (tracker != null) {
+            ((IETrackedEntity) tracker).ip_updateEntityTrackingStatus();
+        }
+    }
+
     private static void removeSpecificAccessor(
         CommandContext<CommandSourceStack> context,
         Portal portal
     ) {
         portal.specificPlayerId = null;
+        syncSpecificAccessor(portal);
         sendMessage(context, "This portal can be accessed by all players now");
         sendMessage(context, portal.toString());
     }
@@ -2153,6 +2174,7 @@ public class PortalCommand {
     ) {
         
         portal.specificPlayerId = player.getUUID();
+        syncSpecificAccessor(portal);
         
         sendMessage(
             context,
@@ -2165,15 +2187,15 @@ public class PortalCommand {
     private static void removeMultidestEntry(
         CommandContext<CommandSourceStack> context,
         Portal pointedPortal,
-        ServerPlayer player
+        ServerPlayer player,
+        boolean replacePublic
     ) {
+        // Assignment converts a shared route. Removing a personal entry must leave it intact.
         PortalManipulation.getPortalCluster(
             pointedPortal.level(),
             pointedPortal.getOriginPos(),
             pointedPortal.getNormal(),
-            p -> true
-        ).stream().filter(
-            portal -> player.getUUID().equals(portal.specificPlayerId) || portal.specificPlayerId == null
+            p -> PortalCommandChecks.matchesDestination(p.specificPlayerId, player.getUUID(), replacePublic)
         ).forEach(
             portal -> {
                 PortalManipulation.removeConnectedPortals(
@@ -2199,7 +2221,7 @@ public class PortalCommand {
             pointedPortal, Portal.ENTITY_TYPE
         );
         
-        removeMultidestEntry(context, pointedPortal, player);
+        removeMultidestEntry(context, pointedPortal, player, true);
         
         newPortal.setDestDim(dimension);
         newPortal.setDestination(destination);
@@ -2413,8 +2435,16 @@ public class PortalCommand {
     public static Portal getPlayerPointingPortal(
         ServerPlayer player, boolean includeGlobalPortal
     ) {
-        return getPlayerPointingPortalRaw(player, 1, 100, includeGlobalPortal)
+        Portal closest = getPlayerPointingPortalRaw(player, 1, 100, includeGlobalPortal)
             .map(Pair::getFirst).orElse(null);
+        if (closest == null || closest.broadcastToPlayer(player)) {
+            return closest;
+        }
+        // A private portal missing from this player's world must not mask their target.
+        // Keep invisible faces editable, and preserve operator access to a lone private face.
+        return PortalUtils.raytracePortalFromEntityView(
+            player, 1, 100, includeGlobalPortal, p -> p.broadcastToPlayer(player)
+        ).map(Pair::getFirst).orElse(closest);
     }
     
     @Deprecated
@@ -2459,9 +2489,9 @@ public class PortalCommand {
             .requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
             .then(Commands.argument("origin", Vec3Argument.vec3(false))
                 .then(Commands.argument("rotation", RotationArgument.rotation())
-                    .then(Commands.argument("width", DoubleArgumentType.doubleArg(0))
-                        .then(Commands.argument("height", DoubleArgumentType.doubleArg(0))
-                            .then(Commands.argument("scale", DoubleArgumentType.doubleArg())
+                    .then(Commands.argument("width", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
+                        .then(Commands.argument("height", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
+                            .then(Commands.argument("scale", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
                                 .then(Commands.argument("nbt", CompoundTagArgument.compoundTag())
                                     .executes(context -> {
                                         Vec3 origin = Vec3Argument.getVec3(context, "origin");
@@ -2529,8 +2559,8 @@ public class PortalCommand {
             .requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
             .then(Commands.argument("origin", Vec3Argument.vec3(false))
                 .then(Commands.argument("rotation", RotationArgument.rotation())
-                    .then(Commands.argument("width", DoubleArgumentType.doubleArg(0))
-                        .then(Commands.argument("height", DoubleArgumentType.doubleArg(0))
+                    .then(Commands.argument("width", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
+                        .then(Commands.argument("height", DoubleArgumentType.doubleArg(Double.MIN_NORMAL))
                             .then(Commands.argument("nbt", CompoundTagArgument.compoundTag())
                                 .executes(context -> processPortalTargetedCommand(context, portal -> {
                                     Vec3 origin = Vec3Argument.getVec3(context, "origin");

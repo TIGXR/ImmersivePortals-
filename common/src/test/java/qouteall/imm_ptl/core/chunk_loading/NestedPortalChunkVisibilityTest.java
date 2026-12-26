@@ -9,6 +9,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NestedPortalChunkVisibilityTest {
     @Test
+    void upscalingNeverShrinksANearbyViewBeforeTheUsualCaps() {
+        for (int distance : new int[]{2, 4, 8, 16, 32}) {
+            assertEquals(distance, ChunkVisibility.getUpscaledLoadingDistance(distance, 9.0));
+            assertEquals(distance, ChunkVisibility.getUpscaledLoadingDistance(distance, 16.0));
+        }
+        assertEquals(11, ChunkVisibility.getUpscaledLoadingDistance(4, 128.0));
+    }
+
+    @Test
     void nonGlobalIndirectPortalSearchCentersOnParentExitInsteadOfShiftedVirtualCamera() {
         // Player standing 20 blocks from Portal A in Overworld: transformedPlayerPos is 20 blocks
         // BEHIND Portal A's Nether exit. Searching from transformedPlayerPos missed nested Portal B
