@@ -1,3 +1,22 @@
+26.2.0-beta.5
+
+## Modpack and server owners
+
+- Update clients and servers together. Match the Minecraft version and loader on each installation. Fabric still requires Fabric API.
+- Check commands, functions and scripts that resize portals. Width, height and scale must be positive and finite. Use a removal command if you previously set a portal's size to zero to remove it.
+- Removing a player's destination now leaves the public route intact. Assigning a player-specific destination can still replace the public route. Check any automation that relied on removal clearing both.
+- Small portals with more than 2× magnification can load more nearby terrain within the existing limits. Check chunk load on servers with many magnified views.
+- The Portal Wand now refuses to copy or cut glass-backed mirrors. Rebuild those mirrors on their glass blocks. Standalone mirrors can still be moved.
+- If the configuration file is malformed, the mod saves a backup next to it before restoring defaults. Check that backup to recover custom settings.
+
+## Fixes
+
+- Private portals now update immediately for the right players, including global portals. Changing the size of a linked portal keeps access rules on each face. Hidden destinations no longer load chunks for players who cannot see them.
+- Overlapping portals keep their separate links and player destinations. Commands prefer the face the operator can see. Removing a portal leaves unrelated nearby portals alone.
+- The Portal Wand preserves box depth, mirror behavior, names on cut portals and links in partial groups. Tilted portals can share an edge. Out-of-range placement keeps the preview and the cut portal available for another try.
+- Fixed missed crossings at speed, misplaced items and arrows at 180° exits, and travel with nested passengers. Queued crossings are cancelled if access changes or the portal becomes invalid.
+- Fixed missing terrain close to magnifying portals and cleared old world references and performance history on disconnect.
+
 26.2.0-beta.4
 
 - Restored the Portal Wand snap grid, corner markers and placement guides (#3).

@@ -718,22 +718,10 @@ public class Portal extends Entity implements
         if (entity instanceof Portal) {
             return false;
         }
-        if (entity instanceof Player) {
-            if (specificPlayerId != null) {
-                if (!entity.getUUID().equals(specificPlayerId)) {
-                    return false;
-                }
-            }
+        if (!allowsEntityAccess(entity)) {
+            return false;
         }
-        else {
-            if (specificPlayerId != null) {
-                if (!specificPlayerId.equals(Util.NIL_UUID)) {
-                    // it can only be used by the player
-                    return false;
-                }
-            }
-        }
-        
+
         if (!O_O.allowTeleportingEntity(entity, this)) {
             return false;
         }
@@ -934,12 +922,17 @@ public class Portal extends Entity implements
             ));
     }
     
-    @Override
-    public boolean broadcastToPlayer(ServerPlayer spectator) {
+    /** Checks only the player restriction, independently of teleportability and loader events. */
+    public boolean allowsEntityAccess(Entity entity) {
         if (specificPlayerId == null) {
             return true;
         }
-        return spectator.getUUID().equals(specificPlayerId);
+        return specificPlayerId.equals(entity instanceof Player ? entity.getUUID() : Util.NIL_UUID);
+    }
+
+    @Override
+    public boolean broadcastToPlayer(ServerPlayer spectator) {
+        return allowsEntityAccess(spectator);
     }
     
     @Override

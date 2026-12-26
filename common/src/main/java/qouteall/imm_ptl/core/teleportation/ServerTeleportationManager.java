@@ -18,6 +18,7 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.Validate;
 import org.jetbrains.annotations.Nullable;
@@ -51,7 +52,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public class ServerTeleportationManager {
@@ -61,6 +61,9 @@ public class ServerTeleportationManager {
     // (from the 26.3 port by CaseBacon)
     private static final LimitedLogger REJECTION_LOGGER = new LimitedLogger(100);
     
+    private static final double MAX_STEP_SQUARED = 20;
+    private static final double NEAR_MARGIN = 2;
+
     private final Set<Entity> teleportingEntities = new HashSet<>();
     private final WeakHashMap<Entity, Long> lastTeleportGameTime = new WeakHashMap<>();
     public boolean isFiringMyChangeDimensionEvent = false;
@@ -100,19 +103,15 @@ public class ServerTeleportationManager {
     }
     
     public static boolean shouldEntityTeleport(Portal portal, Entity entity) {
-        if (entity.level() != portal.level()) {return false;}
-        if (!portal.canTeleportEntity(entity)) {return false;}
-        Vec3 lastEyePos = entity.getEyePosition(0);
-        Vec3 nextEyePos = entity.getEyePosition(1);
-        
-        if (entity instanceof Projectile) {
-            nextEyePos = nextEyePos.add(McHelper.getWorldVelocity(entity));
-        }
-        
-        boolean movedThroughPortal = portal.isMovedThroughPortal(lastEyePos, nextEyePos);
-        return movedThroughPortal;
+        if (entity.level() != portal.level() || !portal.isTeleportable()) {return false;}
+        Vec3 from = entity.getEyePosition(0);
+        Vec3 to = entity.getEyePosition(1);
+        // Only fire loader travel hooks for candidates whose path intersects the portal.
+        boolean crossing = portal.isMovedThroughPortal(from, to) ||
+            (entity instanceof Projectile && portal.isMovedThroughPortal(to, to.add(McHelper.getWorldVelocity(entity))));
+        return crossing && portal.canTeleportEntity(entity);
     }
-    
+
     public void startTeleportingRegularEntity(Portal portal, Entity entity) {
         if (entity instanceof ServerPlayer) {
             return;
@@ -126,7 +125,8 @@ public class ServerTeleportationManager {
         if (entity.isRemoved()) {
             return;
         }
-        if (!entity.canTeleport(entity.level(), portal.getDestinationWorld())) {
+        if (!(portal.getDestinationWorld() instanceof ServerLevel destination) ||
+            !entity.canTeleport(entity.level(), destination)) {
             return;
         }
         if (isJustTeleported(entity, 1)) {
@@ -139,12 +139,15 @@ public class ServerTeleportationManager {
         }
         
         double motion = McHelper.lastTickPosOf(entity).distanceToSqr(entity.position());
-        if (motion > 20) {
+        if (motion > MAX_STEP_SQUARED) {
             return;
         }
+        // A portal may tick before the entity, so by task execution it can be a full step farther away.
+        Crossing crossing = new Crossing(entity.getEyePosition(0), entity.getEyePosition(1), entity.position(),
+            entity.tickCount, destination);
         ServerTaskList.of(portal.level().getServer()).addTask(() -> {
             try {
-                teleportRegularEntity(entity, portal);
+                teleportRegularEntity(entity, portal, crossing);
             }
             catch (Throwable e) {
                 LOGGER.error("", e);
@@ -154,17 +157,28 @@ public class ServerTeleportationManager {
     }
     
     private static Stream<Entity> getEntitiesToTeleport(Portal portal) {
+        if (!portal.isTeleportable()) {
+            return Stream.empty();
+        }
+        AABB bounds = portal.getBoundingBox();
+        AABB near = bounds.inflate(NEAR_MARGIN);
         return portal.level().getEntitiesOfClass(
             Entity.class,
-            portal.getBoundingBox().inflate(2),
-            e -> true
+            bounds.inflate(Math.sqrt(MAX_STEP_SQUARED)),
+            e -> !(e instanceof Portal) && mayReachPortal(near, e.getBoundingBox(),
+                e.position().distanceToSqr(e.xo, e.yo, e.zo), e instanceof Projectile)
         ).stream().filter(
-            e -> !(e instanceof Portal)
-        ).filter(
             entity -> shouldEntityTeleport(portal, entity)
         );
     }
     
+    // Outside the old two-block margin only fast movers can have crossed.
+    // Projectiles may be about to cross even when their previous step was zero.
+    static boolean mayReachPortal(AABB near, AABB entityBox, double stepSquared, boolean projectile) {
+        return projectile || (stepSquared > 0 && stepSquared <= MAX_STEP_SQUARED &&
+            (stepSquared > NEAR_MARGIN * NEAR_MARGIN || near.intersects(entityBox)));
+    }
+
     /**
      * Handles a client portal teleport request.
      * @return null if the player was teleported, otherwise the reason for rejecting the request
@@ -520,44 +534,35 @@ public class ServerTeleportationManager {
         return teleportingEntities.contains(entity);
     }
     
-    private void teleportRegularEntity(Entity entity, Portal portal) {
+    private void teleportRegularEntity(Entity entity, Portal portal, Crossing crossing) {
         Validate.isTrue(!(entity instanceof ServerPlayer));
-        if (entity.getRemovalReason() != null) {
-            LOGGER.error(
-                "Trying to teleport an entity that is already removed {} {}",
-                entity, portal
-            );
+        // Discard stale crossings without firing the loader's travel event a second time.
+        if (entity.isRemoved() || portal.isRemoved() || entity.level() != portal.level() ||
+            !portal.isTeleportable() || !portal.allowsEntityAccess(entity)) {
             return;
         }
-        
-        if (entity.level() != portal.level()) {
-            LOGGER.error("Cannot teleport {} from {} through {}", entity, entity.level().dimension(), portal);
-            return;
-        }
-        
-        if (portal.getDistanceToNearestPointInPortal(entity.getEyePosition()) > 5) {
-            LOGGER.error("Entity is too far to teleport {} {}", entity, portal);
-            return;
-        }
-        
+
         long currGameTime = McHelper.getServerGameTime();
-        Long lastTeleportGameTime = this.lastTeleportGameTime.getOrDefault(entity, 0L);
-        if (currGameTime - lastTeleportGameTime <= 0) {
+        if (isJustTeleported(entity, 1) || entity.isPassenger() || doesEntityClusterContainPlayer(entity) ||
+            portal.getDestinationWorld() != crossing.destination()) {
             return;
+        }
+        Vec3 newEyePos = crossing.exitPosition(entity, portal);
+        if (newEyePos == null) {
+            return;
+        }
+
+        // Prepare every replacement before detaching any passenger, including riders of riders.
+        Transfer transfer = null;
+        if (crossing.destination() != entity.level()) {
+            transfer = Transfer.prepare(entity, crossing.destination());
+            if (transfer == null) {
+                return;
+            }
         }
         this.lastTeleportGameTime.put(entity, currGameTime);
-        
-        if (entity.isPassenger() || doesEntityClusterContainPlayer(entity)) {
-            return;
-        }
-        
-        Vec3 velocity = entity.getDeltaMovement();
         Vec3 oldPos = entity.position();
-        
-        List<Entity> passengerList = entity.getPassengers();
-        
-        Vec3 newEyePos = getRegularEntityTeleportedEyePos(entity, portal);
-        
+
         TeleportationUtil.transformEntityVelocity(
             portal, entity, TeleportationUtil.PortalPointVelocity.ZERO, oldPos
         );
@@ -565,18 +570,10 @@ public class ServerTeleportationManager {
         // rotate the facing too (velocity is already rotated), copied into the recreated entity by restoreFrom
         transformRegularEntityRotation(entity, portal);
 
-        if (portal.getDestDim() != entity.level().dimension()) {
-            entity = changeEntityDimension(entity, portal.getDestDim(), newEyePos, true);
-            
-            Entity newEntity = entity;
-            
-            passengerList.stream().map(
-                e -> changeEntityDimension(e, portal.getDestDim(), newEyePos, true)
-            ).collect(Collectors.toList()).forEach(e -> {
-                e.startRiding(newEntity, true, false);
-            });
+        if (transfer != null) {
+            entity = transfer.move(crossing.destination(), newEyePos);
         }
-        
+
         McHelper.setEyePos(entity, newEyePos, newEyePos);
         McHelper.updateBoundingBox(entity);
         
@@ -629,30 +626,77 @@ public class ServerTeleportationManager {
         }
     }
     
-    private static Vec3 getRegularEntityTeleportedEyePos(Entity entity, Portal portal) {
-        // the teleportation is delayed by 1 tick
-        // the entity may be behind the portal or in front of the portal at this time
-        
-        Vec3 eyePosThisTick = McHelper.getEyePos(entity);
-        Vec3 eyePosLastTick = McHelper.getLastTickEyePos(entity);
-        
-        Vec3 deltaMovement = eyePosThisTick.subtract(eyePosLastTick);
-        Vec3 deltaMovementDirection = deltaMovement.normalize();
-        
-        Vec3 collidingPoint = portal.rayTrace(
-            eyePosThisTick.subtract(deltaMovementDirection.scale(5)),
-            eyePosThisTick.add(deltaMovementDirection)
-        );
-        
-        if (collidingPoint == null) {
-            collidingPoint = eyePosLastTick;
+    private record Crossing(Vec3 from, Vec3 to, Vec3 position, int tick, ServerLevel destination) {
+        @Nullable Vec3 exitPosition(Entity entity, Portal portal) {
+            // Accept only the captured segment or its immediate, continuous successor.
+            boolean advanced = entity.tickCount == tick + 1;
+            if (advanced) {
+                if (!McHelper.lastTickPosOf(entity).equals(position) ||
+                    position.distanceToSqr(entity.position()) > MAX_STEP_SQUARED) {
+                    return null;
+                }
+            }
+            else if (entity.tickCount != tick || !entity.position().equals(position)) {
+                return null;
+            }
+
+            Vec3 hit = portal.rayTrace(from, to);
+            Vec3 direction = to.subtract(from);
+            if (hit == null && entity instanceof Projectile && advanced) {
+                // The projectile look-ahead is a prediction. A block may have stopped it.
+                Vec3 now = entity.getEyePosition();
+                hit = portal.rayTrace(to, now);
+                direction = now.subtract(to);
+            }
+            if (hit == null) {
+                return null;
+            }
+            // The exit nudge is in destination space, including for half-turns and 3D portals.
+            Vec3 outgoing = portal.transformLocalVecNonScale(direction.normalize());
+            return portal.transformPoint(hit).add(outgoing.scale(0.05));
         }
-        
-        Vec3 result = portal.transformPoint(collidingPoint)
-            .add(deltaMovementDirection.scale(0.05));
-        return result;
     }
-    
+
+    private record Transfer(Entity original, Entity replacement, List<Transfer> passengers) {
+        static @Nullable Transfer prepare(Entity entity, ServerLevel destination) {
+            if (entity.isRemoved() || entity instanceof Player || destination.getEntity(entity.getUUID()) != null) {
+                return null;
+            }
+            Entity replacement = entity.getType().create(destination, EntitySpawnReason.LOAD);
+            if (replacement == null) {
+                return null;
+            }
+            List<Transfer> passengers = new ArrayList<>();
+            for (Entity passenger : entity.getPassengers()) {
+                Transfer child = prepare(passenger, destination);
+                if (child == null) {
+                    return null;
+                }
+                passengers.add(child);
+            }
+            return new Transfer(entity, replacement, passengers);
+        }
+
+        Entity move(ServerLevel destination, Vec3 eyePos) {
+            original.unRide();
+            moveRecreatedEntity(original, replacement, destination, eyePos);
+            for (Transfer child : passengers) {
+                child.move(destination, eyePos).startRiding(replacement, true, false);
+            }
+            return replacement;
+        }
+    }
+
+    private static void moveRecreatedEntity(Entity original, Entity replacement, ServerLevel destination, Vec3 eyePos) {
+        replacement.restoreFrom(original);
+        replacement.setId(original.getId());
+        McHelper.setEyePos(replacement, eyePos, eyePos);
+        McHelper.updateBoundingBox(replacement);
+        replacement.setYHeadRot(original.getYHeadRot());
+        original.remove(Entity.RemovalReason.CHANGED_DIMENSION);
+        destination.addDuringTeleport(replacement);
+    }
+
     /**
      * {@link Entity#changeDimension}
      * Sometimes resuing the same entity object is problematic
@@ -694,17 +738,7 @@ public class ServerTeleportationManager {
                 return oldEntity;
             }
             
-            newEntity.restoreFrom(oldEntity);
-            newEntity.setId(oldEntity.getId());
-            McHelper.setEyePos(newEntity, newEyePos, newEyePos);
-            McHelper.updateBoundingBox(newEntity);
-            newEntity.setYHeadRot(oldEntity.getYHeadRot());
-            
-            // TODO check minecart item duplication
-            oldEntity.remove(Entity.RemovalReason.CHANGED_DIMENSION);
-            
-            toWorld.addDuringTeleport(newEntity);
-            
+            moveRecreatedEntity(oldEntity, newEntity, toWorld, newEyePos);
             return newEntity;
         }
         else {

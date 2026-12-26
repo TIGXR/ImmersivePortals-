@@ -57,7 +57,7 @@ public class PortalManipulation {
             portal.level(),
             portal.getOriginPos(),
             portal.getNormal().scale(-1),
-            p -> Objects.equals(p.specificPlayerId, portal.specificPlayerId),
+            p -> canAutoLink(portal, p) && Portal.isFlippedPortal(portal, p),
             removalInformer
         );
         ServerLevel toWorld = MiscHelper.getServer().getLevel(portal.getDestDim());
@@ -65,14 +65,14 @@ public class PortalManipulation {
             toWorld,
             portal.getDestPos(),
             portal.transformLocalVecNonScale(portal.getNormal().scale(-1)),
-            p -> Objects.equals(p.specificPlayerId, portal.specificPlayerId),
+            p -> canAutoLink(portal, p) && Portal.isReversePortal(portal, p),
             removalInformer
         );
         removeOverlappedPortals(
             toWorld,
             portal.getDestPos(),
             portal.transformLocalVecNonScale(portal.getNormal()),
-            p -> Objects.equals(p.specificPlayerId, portal.specificPlayerId),
+            p -> canAutoLink(portal, p) && Portal.isParallelPortal(portal, p),
             removalInformer
         );
     }
@@ -244,8 +244,15 @@ public class PortalManipulation {
                 pos.subtract(0.1, 0.1, 0.1)
             ),
             IPGlobal.maxNormalPortalRadius,
-            p -> p.getNormal().dot(normal) > 0.5 && predicate.test(p)
+            p -> matchesClusterFace(pos, normal, p.getOriginPos(), p.getNormal()) && predicate.test(p)
         );
+    }
+
+    // A diagonal portal's bounding box may cover a different, parallel plane.
+    // Match the tolerances used by Portal.isFlippedPortal, allowing multidest faces
+    // to share this origin and orientation even when their destinations differ.
+    static boolean matchesClusterFace(Vec3 pos, Vec3 normal, Vec3 candidatePos, Vec3 candidateNormal) {
+        return pos.distanceTo(candidatePos) < 0.1 && normal.dot(candidateNormal) > 0.9;
     }
     
     public static <T extends Portal> T createOrthodoxPortal(
@@ -269,21 +276,26 @@ public class PortalManipulation {
     }
     
     public static void copyAdditionalProperties(Portal to, Portal from, boolean includeSpecialProperties) {
+        copyClusterProperties(to, from);
+        to.specificPlayerId = from.specificPlayerId;
+        if (includeSpecialProperties) {
+            to.portalTag = from.portalTag;
+            to.setCommandsOnTeleported(from.getCommandsOnTeleported());
+        }
+    }
+
+    // A linked face can be assigned a different accessor after creation.
+    // Synchronizing existing faces must preserve each face's access restriction.
+    static void copyClusterProperties(Portal to, Portal from) {
         to.setTeleportable(from.isTeleportable());
         to.setTeleportChangesScale(from.isTeleportChangesScale());
         to.teleportChangesGravity = from.teleportChangesGravity;
-        to.specificPlayerId = from.specificPlayerId;
         PortalExtension.get(to).motionAffinity = PortalExtension.get(from).motionAffinity;
         PortalExtension.get(to).adjustPositionAfterTeleport = PortalExtension.get(from).adjustPositionAfterTeleport;
         to.setCrossPortalCollisionEnabled(from.isCrossPortalCollisionEnabled());
         PortalExtension.get(to).bindCluster = PortalExtension.get(from).bindCluster;
         to.animation.defaultAnimation = from.animation.defaultAnimation.copy();
         to.setIsVisible(from.isVisible());
-        
-        if (includeSpecialProperties) {
-            to.portalTag = from.portalTag;
-            to.setCommandsOnTeleported(from.getCommandsOnTeleported());
-        }
     }
     
     /**
@@ -436,6 +448,12 @@ public class PortalManipulation {
         return intersects;
     }
     
+    // Multiple players can have portals at exactly the same coordinates.
+    private static boolean canAutoLink(Portal portal, Portal candidate) {
+        return candidate != portal && !(candidate instanceof Mirror) &&
+            Objects.equals(portal.specificPlayerId, candidate.specificPlayerId);
+    }
+
     @Nullable
     public static Portal findParallelPortal(Portal portal) {
         return Helper.getFirstNullable(McHelper.findEntitiesRough(
@@ -443,12 +461,8 @@ public class PortalManipulation {
             portal.getDestinationWorld(),
             portal.getDestPos(),
             0,
-            p1 -> p1.getOriginPos().subtract(portal.getDestPos()).lengthSqr() < 0.01 &&
-                p1.getDestPos().subtract(portal.getOriginPos()).lengthSqr() < 0.01 &&
-                p1.getNormal().dot(portal.getContentDirection()) < -0.9 &&
-                p1.getContentDirection().dot(portal.getNormal()) < -0.9 &&
-                !(p1 instanceof Mirror) &&
-                p1 != portal
+            p1 -> canAutoLink(portal, p1) && Portal.isParallelPortal(portal, p1) &&
+                p1.getNormal().dot(portal.getContentDirection()) < -0.9
         ));
     }
     
@@ -459,7 +473,7 @@ public class PortalManipulation {
             portal.getDestinationWorld(),
             portal.getDestPos(),
             0,
-            p1 -> Portal.isReversePortal(portal, p1)
+            p1 -> canAutoLink(portal, p1) && Portal.isReversePortal(portal, p1)
         ));
     }
     
@@ -470,11 +484,7 @@ public class PortalManipulation {
             portal.getOriginWorld(),
             portal.getOriginPos(),
             0,
-            p1 -> p1.getOriginPos().subtract(portal.getOriginPos()).lengthSqr() < 0.01 &&
-                p1.getNormal().dot(portal.getNormal()) < -0.9 &&
-                p1.getDestPos().distanceToSqr(portal.getDestPos()) < 0.01 &&
-                !(p1 instanceof Mirror) &&
-                p1 != portal
+            p1 -> canAutoLink(portal, p1) && Portal.isFlippedPortal(portal, p1)
         ));
     }
     

@@ -333,7 +333,7 @@ public class PortalExtension {
             flippedPortal.setHeight(portal.getHeight());
             flippedPortal.setThickness(portal.getThickness());
             
-            PortalManipulation.copyAdditionalProperties(flippedPortal, portal, false);
+            PortalManipulation.copyClusterProperties(flippedPortal, portal);
             
             flippedPortal.animation.defaultAnimation.inverseScale = false;
             
@@ -377,7 +377,7 @@ public class PortalExtension {
             reversePortal.setHeight(portal.getHeight() * portal.getScale());
             reversePortal.setThickness(portal.getThickness() * portal.getScale());
             
-            PortalManipulation.copyAdditionalProperties(reversePortal, portal, false);
+            PortalManipulation.copyClusterProperties(reversePortal, portal);
             
             reversePortal.animation.defaultAnimation.inverseScale = true;
             
@@ -420,7 +420,7 @@ public class PortalExtension {
             parallelPortal.setHeight(portal.getHeight() * portal.getScale());
             parallelPortal.setThickness(portal.getThickness() * portal.getScale());
             
-            PortalManipulation.copyAdditionalProperties(parallelPortal, portal, false);
+            PortalManipulation.copyClusterProperties(parallelPortal, portal);
             
             parallelPortal.animation.defaultAnimation.inverseScale = true;
             

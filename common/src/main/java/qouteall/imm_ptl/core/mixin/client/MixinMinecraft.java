@@ -153,6 +153,10 @@ public abstract class MixinMinecraft implements IEMinecraftClient {
         at = @At("HEAD")
     )
     private void onSetWorld(ClientLevel clientLevel, boolean stopSound, CallbackInfo ci) {
+        // A player can report performance even if no secondary world was ever opened.
+        if (clientLevel == null) {
+            ClientPerformanceMonitor.reset();
+        }
         if (ClientWorldLoader.getIsInitialized() || !ClientWorldLoader.WORLD_RENDERER_MAP.isEmpty()) {
             LOGGER.info("Client cleanup");
             ip_runClientCleanup(clientLevel == null);
@@ -169,6 +173,7 @@ public abstract class MixinMinecraft implements IEMinecraftClient {
         at = @At("HEAD")
     )
     private void onMinecraftClose(CallbackInfo ci) {
+        ClientPerformanceMonitor.reset();
         if (ClientWorldLoader.getIsInitialized() || !ClientWorldLoader.WORLD_RENDERER_MAP.isEmpty()) {
             LOGGER.info("Client shutdown cleanup in Minecraft.close()");
             ip_runClientCleanup(true);
