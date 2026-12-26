@@ -253,6 +253,8 @@
   "imm_ptl.wand.copy.prompt.copy_or_cut": "使用%s复制传送门。使用%s剪切传送门",
   "imm_ptl.wand.copy.prompt.select_portal": "选择一个传送门以复制/剪切",
   "imm_ptl.wand.copy.prompt.place_portal": "使用%s放置传送门\n使用%s丢弃传送门",
+  "imm_ptl.wand.copy.out_of_range": "传送门中心与你的距离不能超过 %s 格。",
+  "imm_ptl.wand.copy.glass_mirror": "玻璃镜附着在方块上，无法复制或剪切。",
   "imm_ptl.wand.settings_1": "传送门杖设置:",
   "imm_ptl.wand.settings_2": "按 %s 以移动鼠标点击选项",
   "imm_ptl.wand.settings_alignment": "光标对齐: ",

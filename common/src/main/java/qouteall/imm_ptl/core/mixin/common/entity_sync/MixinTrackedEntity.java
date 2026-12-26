@@ -23,7 +23,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import qouteall.imm_ptl.core.chunk_loading.ImmPtlChunkTracking;
-import qouteall.imm_ptl.core.ducks.IEChunkMap;
 import qouteall.imm_ptl.core.ducks.IEEntityTrackerEntry;
 import qouteall.imm_ptl.core.ducks.IETrackedEntity;
 import qouteall.imm_ptl.core.miscellaneous.IPVanillaCopy;
@@ -149,9 +148,6 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
     @IPVanillaCopy
     @Override
     public void ip_updateEntityTrackingStatus() {
-        IEChunkMap chunkMap = (IEChunkMap)
-            ((ServerLevel) entity.level()).getChunkSource().chunkMap;
-        
         var watchRecMap = ImmPtlChunkTracking.getWatchRecordForChunk(
             entity.level().dimension(),
             entity.chunkPosition().x(), entity.chunkPosition().z()
@@ -204,10 +200,6 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
             return false;
         }
         
-        if (entity == player) {
-            return false;
-        }
-        
         ImmPtlChunkTracking.PlayerWatchRecord rec = watchRec.get(player);
         
         return recWatches(entity, effectiveRange, rec, player);
@@ -236,7 +228,8 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
             return false;
         }
         
-        return rec.distanceToSource * 16 + 8 <= effectiveRange;
+        // A visible chunk can contain a private portal or a hidden spectator.
+        return rec.distanceToSource * 16 + 8 <= effectiveRange && entity.broadcastToPlayer(player);
     }
     
     @Override
@@ -257,9 +250,11 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
             entity.level().getServer(),
             entity.level().dimension(), spawnPacket
         );
-        seenBy.forEach(handler -> {
-            handler.send(redirected);
-        });
+        for (ServerPlayerConnection handler : seenBy) {
+            if (entity.broadcastToPlayer(handler.getPlayer())) {
+                handler.send(redirected);
+            }
+        }
     }
     
     @Override
