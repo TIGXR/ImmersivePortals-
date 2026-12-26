@@ -60,7 +60,7 @@ public class ClientPortalWandPortalCopy {
     private static @NotNull Status status = new Status_SelectPortal();
     
     public static record PlacementRequirement(
-        double width, double height
+        double width, double height, double thickness
     ) {}
     
     public static Animated<RenderedPoint> cursor = new Animated<>(
@@ -126,6 +126,12 @@ public class ClientPortalWandPortalCopy {
                 Portal portal = rayTraceResult.getFirst();
                 
                 selection.setTarget(portal.getThisSideState(), Helper.secondToNano(0.5));
+                Component warning = PortalWandInteraction.copyCutWarning(portal);
+                if (warning != null) {
+                    statusSelectPortal.selectedPortalId = null;
+                    CustomTextOverlay.putText(warning);
+                    return;
+                }
                 statusSelectPortal.selectedPortalId = portal.getUUID();
                 
                 CustomTextOverlay.putText(
@@ -148,7 +154,7 @@ public class ClientPortalWandPortalCopy {
         else if (status instanceof Status_PlacingPortal statusPlacingPortal) {
             selection.clearTarget();
             
-            HitResult hitResult = player.pick(64, RenderStates.getPartialTick(), false);
+            HitResult hitResult = player.pick(PortalWandInteraction.COPY_PLACEMENT_RANGE, RenderStates.getPartialTick(), false);
             int alignment = IPConfig.getConfig().portalWandCursorAlignment;
             
             Vec3 preCursorPos;
@@ -192,10 +198,11 @@ public class ClientPortalWandPortalCopy {
                 player.level().dimension(),
                 placementOrigin,
                 orientation,
-                req.width(), req.height()
+                req.width(), req.height(), req.thickness()
             );
             
-            statusPlacingPortal.pendingPlacement = placement;
+            // The portal center can be farther away than the block hit after snapping and height offset.
+            statusPlacingPortal.pendingPlacement = checkPlacementRange(player, placementOrigin) ? placement : null;
             
             placementOrientation.setTarget(orientation, Helper.secondToNano(0.3));
             placementOffsetLen.setTarget(offsetLen, Helper.secondToNano(0.3));
@@ -213,6 +220,14 @@ public class ClientPortalWandPortalCopy {
         }
     }
     
+    private static boolean checkPlacementRange(LocalPlayer player, Vec3 portalCenter) {
+        if (PortalWandInteraction.isCopyPlacementInRange(player.position(), portalCenter)) {
+            return true;
+        }
+        CustomTextOverlay.putText(PortalWandInteraction.copyPlacementRangeWarning(), "1_invalid_copy_placement");
+        return false;
+    }
+
     public static void onLeftClick() {
         if (status instanceof Status_SelectPortal statusSelectPortal) {
             // cut the portal
@@ -220,7 +235,7 @@ public class ClientPortalWandPortalCopy {
                 Portal portal = ClientWandUtil.getClientPortalByUUID(statusSelectPortal.selectedPortalId);
                 if (portal != null) {
                     status = new Status_PlacingPortal(
-                        new PlacementRequirement(portal.getWidth(), portal.getHeight()),
+                        new PlacementRequirement(portal.getWidth(), portal.getHeight(), portal.getThickness()),
                         true
                     );
                     McRemoteProcedureCall.tellServerToInvoke(
@@ -247,7 +262,7 @@ public class ClientPortalWandPortalCopy {
                 Portal portal = ClientWandUtil.getClientPortalByUUID(statusSelectPortal.selectedPortalId);
                 if (portal != null) {
                     status = new Status_PlacingPortal(
-                        new PlacementRequirement(portal.getWidth(), portal.getHeight()),
+                        new PlacementRequirement(portal.getWidth(), portal.getHeight(), portal.getThickness()),
                         false
                     );
                     McRemoteProcedureCall.tellServerToInvoke(
@@ -260,11 +275,14 @@ public class ClientPortalWandPortalCopy {
         }
         else if (status instanceof Status_PlacingPortal statusPlacingPortal) {
             // confirm placing
-            if (statusPlacingPortal.pendingPlacement != null) {
+            UnilateralPortalState placement = statusPlacingPortal.pendingPlacement;
+            LocalPlayer player = Minecraft.getInstance().player;
+            if (placement != null && player != null && placement.dimension() == player.level().dimension()
+                && checkPlacementRange(player, placement.position())) {
                 McRemoteProcedureCall.tellServerToInvoke(
                     "qouteall.imm_ptl.peripheral.wand.PortalWandInteraction.RemoteCallables.confirmCopyCut",
-                    statusPlacingPortal.pendingPlacement.position(),
-                    statusPlacingPortal.pendingPlacement.orientation()
+                    placement.position(),
+                    placement.orientation()
                 );
                 status = new Status_SelectPortal();
             }
@@ -342,7 +360,7 @@ public class ClientPortalWandPortalCopy {
                     currDim,
                     cursorPos.add(offset),
                     orientation,
-                    req.width(), req.height()
+                    req.width(), req.height(), req.thickness()
                 );
                 
                 WireRenderingHelper.renderRectFrameFlow(

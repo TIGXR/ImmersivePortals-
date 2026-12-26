@@ -33,6 +33,16 @@ public class ClientPerformanceMonitor {
     private static int counter = 0;
     private static @Nullable LocalPlayer reportedPlayer = null;
     
+    public static void reset() {
+        reportedPlayer = null;
+        records.clear();
+        counter = 0;
+        averageFps = 60;
+        minimumFps = 60;
+        averageFreeMemoryMB = 1000;
+        level = PerformanceLevel.medium;
+    }
+
     public static void updateEverySecond(int newFps) {
         if (Minecraft.getInstance().player == null) {
             return;

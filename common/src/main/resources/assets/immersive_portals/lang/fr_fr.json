@@ -256,6 +256,8 @@
   "imm_ptl.wand.copy.prompt.copy_or_cut": "Use %s to copy portal. Use %s to cut portal",
   "imm_ptl.wand.copy.prompt.select_portal": "Select a portal to copy/cut",
   "imm_ptl.wand.copy.prompt.place_portal": "Use %s to place portal\nUse %s to discard the portal",
+  "imm_ptl.wand.copy.out_of_range": "Le centre du portail doit se trouver à %s blocs de vous au maximum.",
+  "imm_ptl.wand.copy.glass_mirror": "Les miroirs en verre sont fixés à leurs blocs et ne peuvent pas être copiés ou coupés.",
   "imm_ptl.wand.settings_1": "Portal Wand Settings:",
   "imm_ptl.wand.settings_2": "Press %s to free the mouse to click them.",
   "imm_ptl.wand.settings_alignment": "Cursor Alignment: ",
