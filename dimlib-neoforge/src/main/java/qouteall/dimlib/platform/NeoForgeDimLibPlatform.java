@@ -24,12 +24,18 @@ public class NeoForgeDimLibPlatform implements DimLibPlatform {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public void onDynamicDimensionLoad(ServerLevel level) {
+        // A new level must join the cached server tick list before the next tick.
+        level.getServer().markWorldsDirty();
         NeoForge.EVENT_BUS.post(new LevelEvent.Load(level));
     }
 
     @Override
+    @SuppressWarnings("deprecation")
     public void onDynamicDimensionUnload(ServerLevel level) {
+        // Drop the removed level from the tick list before it closes.
+        level.getServer().markWorldsDirty();
         NeoForge.EVENT_BUS.post(new LevelEvent.Unload(level));
     }
 }

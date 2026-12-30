@@ -4,6 +4,7 @@ import net.minecraft.world.level.storage.ValueInput;
 import qouteall.q_misc_util.my_util.ValueTagBridge;
 import net.minecraft.world.level.storage.ValueOutput;
 import com.mojang.logging.LogUtils;
+import qouteall.dimlib.api.DimensionAPI;
 import qouteall.dimlib.api.event.DimLibEvent;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 import net.minecraft.util.Util;
@@ -712,7 +713,7 @@ public class Portal extends Entity implements
      * @return Can the portal teleport this entity.
      */
     public boolean canTeleportEntity(Entity entity) {
-        if (!teleportable) {
+        if (!teleportable || !hasDestinationDimension()) {
             return false;
         }
         if (entity instanceof Portal) {
@@ -950,9 +951,20 @@ public class Portal extends Entity implements
         }
         
         if (level().isClientSide()) {
+            // The dimension list can change one tick before the server removes
+            // this portal. Drop cached partners without reopening that level.
+            if (!hasDestinationDimension()) {
+                if (extension != null) extension.clearClientCluster();
+                return;
+            }
             CLIENT_PORTAL_TICK_SIGNAL.invoker().accept(this);
         }
         else {
+            // An early tick during level creation must not delete an entrance to a later level.
+            if (level() instanceof ServerLevel serverLevel &&
+                !DimensionAPI.areServerDimensionsReady(serverLevel.getServer())) {
+                return;
+            }
             if (!isPortalValid()) {
                 LOGGER.info("Removed invalid portal {}", this);
                 remove(RemovalReason.KILLED);
@@ -1027,7 +1039,7 @@ public class Portal extends Entity implements
             }
             
             if (level().isClientSide()) {
-                return isPortalValidClient();
+                return hasDestinationDimension();
             }
             
             return true;
@@ -1035,14 +1047,14 @@ public class Portal extends Entity implements
         return false;
     }
     
-    private boolean isPortalValidClient() {
-        boolean contains = ClientWorldLoader.getServerDimensions().contains(dimensionTo);
-        if (!contains) {
-            LOGGER.error("Client Portal Dest Dimension Missing {}", dimensionTo.identifier());
-        }
-        return contains;
+    // A dimension-list update can arrive before the last entity removal.
+    // Do not open, collide with or pick through such a stale portal.
+    public boolean hasDestinationDimension() {
+        if (dimensionTo == null) return false;
+        if (level().isClientSide()) return ClientWorldLoader.hasDimension(dimensionTo);
+        return level() instanceof ServerLevel server && server.getServer().getLevel(dimensionTo) != null;
     }
-    
+
     /**
      * @return A UUID for discriminating portal rendering units.
      */
@@ -1082,20 +1094,9 @@ public class Portal extends Entity implements
         Vec3 originalVelocityRelativeToPortal, Entity entity,
         Vec3 oldEntityPos
     ) {
-        Vec3 result = transformLocalVec(originalVelocityRelativeToPortal);
-        
-        final int maxVelocity = 15;
-        if (originalVelocityRelativeToPortal.length() > maxVelocity) {
-            // cannot be too fast
-            result = result.normalize().scale(maxVelocity);
-        }
-        
-        // avoid cannot push minecart out of nether portal
-        if (entity instanceof AbstractMinecart && result.lengthSqr() < 0.5) {
-            result = result.scale(2);
-        }
-        
-        return result;
+        return PortalMotion.limitExitVelocity(
+            transformLocalVec(originalVelocityRelativeToPortal), entity instanceof AbstractMinecart
+        );
     }
     
     /**

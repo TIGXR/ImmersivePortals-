@@ -151,7 +151,7 @@ public class PortalCollisionHandler {
         Vec3 transformedEyePos,
         int portalLayer
     ) {
-        if (!collidingPortal.getHasCrossPortalCollision()) {
+        if (!collidingPortal.getHasCrossPortalCollision() || !collidingPortal.hasDestinationDimension()) {
             return attemptedMove;
         }
         
@@ -186,7 +186,7 @@ public class PortalCollisionHandler {
         
         List<Portal> indirectCollidingPortals = McHelper.findEntitiesByBox(
             Portal.class,
-            collidingPortal.getDestinationWorld(),
+            destinationWorld,
             boxOtherSide.expandTowards(transformedAttemptedMove),
             IPGlobal.maxNormalPortalRadius,
             p -> CollisionHelper.mayEntityCollideWithPortal(

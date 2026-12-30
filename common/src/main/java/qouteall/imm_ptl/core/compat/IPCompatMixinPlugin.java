@@ -125,6 +125,18 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.equals("qouteall.imm_ptl.core.compat.mixin.glass.MixinRemoteSceneServerManager")) {
+            if (!EarlyPlatformCheck.isModLoaded("glass")) {
+                return false;
+            }
+            try {
+                return matchesGlassRemoteScene(MixinService.getService().getBytecodeProvider().getClassNode(targetClassName));
+            }
+            catch (Exception e) {
+                LOGGER.warn("Cannot inspect {} for the G.L.A.S.S. shutdown guard", targetClassName, e);
+                return false;
+            }
+        }
 
 
         if (mixinClassName.startsWith(IRIS_MIXIN_PACKAGE)) {
@@ -245,6 +257,7 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
                     yield matched;
                 }
                 case "MixinIrisShaderCreator" -> matchesIrisShaderCreator(node);
+                case "MixinIrisShadowRenderer" -> matchesIrisShadowRenderer(node);
                 case "MixinIrisHandRenderer" -> hasMethod(node, "canRender",
                     "(Lnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;)Z");
                 default -> false;
@@ -510,6 +523,18 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
             && hasMethod(node, "addDrawUniforms", COMMON_UNIFORMS_ADD_DRAW_DESC);
     }
 
+    static boolean matchesIrisShadowRenderer(ClassNode node) {
+        String extract = "(Lnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/culling/Frustum;"
+            + "Lnet/minecraft/client/DeltaTracker;Lnet/minecraft/client/renderer/state/level/LevelRenderState;)V";
+        String pass = "(Lnet/irisshaders/iris/mixin/LevelRendererAccessor;Lnet/minecraft/client/Camera;"
+            + "Lnet/minecraft/client/renderer/state/level/CameraRenderState;";
+        String player = "net/minecraft/world/entity/player/Player";
+        return invokes(node, "extractVisibleEntities", extract,
+                "net/minecraft/client/multiplayer/ClientLevel", "entitiesForRendering", "()Ljava/lang/Iterable;")
+            && (invokes(node, "renderShadows", pass + ")V", player, "isInvisible", "()Z")
+                || invokes(node, "renderShadowPass", pass + "Z)V", player, "isInvisible", "()Z"));
+    }
+
     static boolean matchesIrisShaderCreator(ClassNode node) {
         return matchesIrisShaderCreatorDesc(node, SHADER_CREATOR_CREATE_DESC_1_11)
             || matchesIrisShaderCreatorDesc(node, SHADER_CREATOR_CREATE_DESC_1_12);
@@ -609,6 +634,15 @@ public class IPCompatMixinPlugin implements IMixinConfigPlugin {
 
     private static boolean hasMethod(ClassNode node, String name, String desc) {
         return findMethod(node, name, desc) != null;
+    }
+
+    static boolean matchesGlassRemoteScene(ClassNode node) {
+        String desc = "(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/LightLayer;"
+            + "Lnet/minecraft/core/SectionPos;)V";
+        String server = "net/minecraft/server/MinecraftServer";
+        return invokes(node, "onLightChanged", desc, server, "isSameThread", "()Z")
+            && invokes(node, "onLightChanged", desc, server, "execute", "(Ljava/lang/Runnable;)V")
+            && !invokes(node, "onLightChanged", desc, server, "isStopped", "()Z");
     }
 
     private static boolean invokes(

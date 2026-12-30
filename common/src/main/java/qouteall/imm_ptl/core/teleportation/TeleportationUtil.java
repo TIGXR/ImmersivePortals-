@@ -92,6 +92,23 @@ public class TeleportationUtil {
         double tOfCollision, Vec3 collisionPos
     ) {}
     
+    // Follow the same two segments as the camera: the rest of the previous tick
+    // (possibly no frame was drawn), then the new tick. A chord can cut a corner.
+    static boolean crossesBeforeNextPosition(
+        PortalShape shape, UnilateralPortalState state,
+        Vec3 lastFrameLocal, Vec3 previousTickLocal, Vec3 currentTickLocal
+    ) {
+        // At most two movement steps precede the request. Don't accumulate a
+        // displacement larger than the server's existing validation radius.
+        double maxStep = TeleportRequestCheck.MAX_PLAYER_TO_REQUEST_POS_DISTANCE / 2;
+        if (previousTickLocal.distanceToSqr(currentTickLocal) > maxStep * maxStep ||
+            lastFrameLocal.distanceToSqr(previousTickLocal) > maxStep * maxStep) {
+            return false;
+        }
+        return shape.raytracePortalShapeByLocalPos(state, lastFrameLocal, previousTickLocal, 0) != null ||
+            shape.raytracePortalShapeByLocalPos(state, previousTickLocal, currentTickLocal, 0) != null;
+    }
+
     // check teleportation to an un-animated portal
     @Nullable
     public static Teleportation checkStaticTeleportation(

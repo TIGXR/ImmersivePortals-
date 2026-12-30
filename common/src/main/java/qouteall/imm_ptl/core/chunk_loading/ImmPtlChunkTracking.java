@@ -5,9 +5,9 @@ import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import qouteall.imm_ptl.core.platform_specific.IPPlatform;
 import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkHolder;
@@ -17,13 +17,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
-import qouteall.dimlib.api.DimensionAPI;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.ducks.IEChunkMap;
 import qouteall.imm_ptl.core.mixin.common.chunk_sync.IEServerCommonPacketListenerImpl;
 import qouteall.imm_ptl.core.network.PacketRedirection;
+import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.q_misc_util.my_util.IntBox;
 
 import java.util.ArrayList;
@@ -45,10 +46,6 @@ public class ImmPtlChunkTracking {
     public static void init() {
         IPPlatform.get().registerEndServerTick(ImmPtlChunkTracking::tick);
         IPGlobal.SERVER_CLEANUP_EVENT.register(ImmPtlChunkTracking::cleanup);
-        
-        DimensionAPI.SERVER_PRE_REMOVE_DIMENSION_EVENT.register(
-            ImmPtlChunkTracking::onDimensionRemove
-        );
     }
     
     public static void onChunkProvidedDeferred(LevelChunk chunk) {
@@ -71,9 +68,12 @@ public class ImmPtlChunkTracking {
         ServerChunkCache chunkManager = (ServerChunkCache) world.getChunkSource();
         IEChunkMap storage =
             (IEChunkMap) chunkManager.chunkMap;
-        storage.ip_onDimensionRemove();
-        
-        forceRemoveDimension(world);
+        try {
+            storage.ip_onDimensionRemove();
+        }
+        finally {
+            forceRemoveDimension(world);
+        }
     }
     
     public static class PlayerWatchRecord {
@@ -82,6 +82,8 @@ public class ImmPtlChunkTracking {
         public final long chunkPos;
         public int lastWatchGeneration;
         public int distanceToSource;
+        // Index in this player's pending bucket at distanceToSource, or -1 once sent.
+        int pendingIndex = -1;
         public boolean isLoadedToPlayer;
         public boolean isValid = true;
         public boolean isBoundary = false;
@@ -158,29 +160,33 @@ public class ImmPtlChunkTracking {
         EntitySync.update(player.level().getServer());
     }
     
+    // Concentric loaders have identical distances. The larger one already covers
+    // every inner chunk, where interior status takes precedence over boundary.
+    static void includeLoader(Map<DimensionalChunkPos, ChunkLoader> loaders, ChunkLoader candidate) {
+        loaders.merge(candidate.getCenter(), candidate, (a, b) -> a.radius() >= b.radius() ? a : b);
+    }
+
     public static void updateForPlayer(ServerPlayer player) {
         PlayerChunkLoading playerInfo = getPlayerInfo(player);
         playerInfo.visibleDimensions.clear();
-        int lastLoadedChunks = playerInfo.loadedChunks;
         playerInfo.loadedChunks = 0;
         
-        ObjectOpenHashSet<ChunkLoader> chunkLoaders = new ObjectOpenHashSet<>();
-        
+        var chunkLoaders = new Object2ObjectOpenHashMap<DimensionalChunkPos, ChunkLoader>();
+        playerInfo.particlePortals.clear();
         ChunkVisibility.foreachBaseChunkLoaders(
-            player,
-            chunkLoaders::add
+            player, loader -> includeLoader(chunkLoaders, loader), playerInfo.particlePortals
         );
-        
-        chunkLoaders.addAll(playerInfo.additionalChunkLoaders);
+        for (ChunkLoader loader : playerInfo.additionalChunkLoaders) {
+            includeLoader(chunkLoaders, loader);
+        }
 
         // the loading tickets above do not simulate; make the area around nearby portal destinations entity ticking
         PortalSimulationTickets.updateForPlayer(player);
 
         MinecraftServer server = player.level().getServer();
         
-        for (ChunkLoader chunkLoader : chunkLoaders) {
+        for (ChunkLoader chunkLoader : chunkLoaders.values()) {
             ResourceKey<Level> dimension = chunkLoader.dimension();
-            var chunkRecordMap = getDimChunkWatchRecords(dimension);
             
             ServerLevel world = server.getLevel(dimension);
             if (world == null) {
@@ -188,6 +194,7 @@ public class ImmPtlChunkTracking {
                 continue;
             }
             
+            var chunkRecordMap = getDimChunkWatchRecords(dimension);
             playerInfo.visibleDimensions.add(dimension);
             
             ImmPtlChunkTickets ticketInfo = ImmPtlChunkTickets.get(world);
@@ -199,43 +206,29 @@ public class ImmPtlChunkTracking {
                 
                 ticketInfo.markForLoading(chunkPos, distanceToSource, generationCounter);
                 
-                records.compute(player, (k, record) -> {
-                    boolean isBoundary = distanceToSource == chunkLoader.radius();
-                    if (record == null) {
-                        PlayerWatchRecord newRecord = new PlayerWatchRecord(
-                            player, dimension, chunkPos, generationCounter, distanceToSource,
-                            false, isBoundary
-                        );
-                        playerInfo.markPendingLoading(newRecord);
-                        playerInfo.loadedChunks++;
-                        return newRecord;
+                boolean isBoundary = distanceToSource == chunkLoader.radius();
+                PlayerWatchRecord record = records.get(player);
+                if (record == null) {
+                    record = new PlayerWatchRecord(
+                        player, dimension, chunkPos, generationCounter, distanceToSource, false, isBoundary
+                    );
+                    records.put(player, record);
+                    playerInfo.markPendingLoading(record);
+                    playerInfo.loadedChunks++;
+                }
+                else if (record.lastWatchGeneration == generationCounter) {
+                    // Overlapping portals use the closest source, and an interior view wins.
+                    if (distanceToSource < record.distanceToSource) {
+                        playerInfo.updateDistance(record, distanceToSource);
                     }
-                    else {
-                        int oldDistance = record.distanceToSource;
-                        if (record.lastWatchGeneration == generationCounter) {
-                            // being updated again in the same turn
-                            if (distanceToSource < oldDistance) {
-                                record.distanceToSource = distanceToSource;
-                                playerInfo.markPendingLoading(record);
-                            }
-                            
-                            record.isBoundary = (record.isBoundary && isBoundary);
-                        }
-                        else {
-                            // being updated at the first time in this turn
-                            playerInfo.loadedChunks++;
-                            if (distanceToSource < oldDistance) {
-                                playerInfo.markPendingLoading(record);
-                            }
-                            
-                            record.distanceToSource = distanceToSource;
-                            record.lastWatchGeneration = generationCounter;
-                            record.isBoundary = isBoundary;
-                        }
-                    }
-                    
-                    return record;
-                });
+                    record.isBoundary &= isBoundary;
+                }
+                else {
+                    playerInfo.loadedChunks++;
+                    playerInfo.updateDistance(record, distanceToSource);
+                    record.lastWatchGeneration = generationCounter;
+                    record.isBoundary = isBoundary;
+                }
             });
         }
     }
@@ -246,6 +239,9 @@ public class ImmPtlChunkTracking {
     ) {
         // purge chunk watch records
         chunkWatchRecords.forEach((dimension, chunkRecords) -> {
+            // A late loader callback must never send an unload for an ID that
+            // was already removed from the dimension table.
+            boolean live = server.getLevel(dimension) != null;
             chunkRecords.long2ObjectEntrySet().removeIf(entry -> {
                 long chunkPosLong = entry.getLongKey();
                 
@@ -255,15 +251,16 @@ public class ImmPtlChunkTracking {
                     ServerPlayer player = e.getKey();
                     
                     if (player.isRemoved()) {
+                        e.getValue().isValid = false;
                         return true;
                     }
                     
                     PlayerWatchRecord record = e.getValue();
-                    int delayUnloadGenerations = getDelayUnloadGenerationForPlayer(player);
-                    boolean shouldRemove = generationCounter - record.lastWatchGeneration > delayUnloadGenerations;
-                    
+                    boolean shouldRemove = !live ||
+                        generationCounter - record.lastWatchGeneration > getDelayUnloadGenerationForPlayer(player);
+
                     if (shouldRemove) {
-                        if (record.isLoadedToPlayer) {
+                        if (live && record.isLoadedToPlayer) {
                             player.connection.send(
                                 PacketRedirection.createRedirectedMessage(
                                     player.level().getServer(),
@@ -275,8 +272,14 @@ public class ImmPtlChunkTracking {
                             );
                         }
                         record.isValid = false;
+                        if (record.pendingIndex >= 0) {
+                            PlayerChunkLoading info = playerInfoMap.get(player);
+                            if (info != null) {
+                                info.removePending(record);
+                            }
+                        }
                     }
-                    
+
                     return shouldRemove;
                 });
                 
@@ -402,15 +405,47 @@ public class ImmPtlChunkTracking {
         EntitySync.tick(server);
     }
     
+    /** Supplement a vanilla world broadcast only for viewers of a delivered exit chunk. */
+    public static int sendParticlesToPortalViewers(ServerLevel level, ClientboundLevelParticlesPacket packet) {
+        if (!level.getServer().isSameThread()) return 0;
+        double x = packet.getX();
+        double y = packet.getY();
+        double z = packet.getZ();
+        var records = getWatchRecordForChunk(level.dimension(), (int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4);
+        if (records == null || records.isEmpty()) return 0;
+
+        double radius = packet.isOverrideLimiter() ? 512.0 : 32.0;
+        Vec3 position = null;
+        int extra = 0;
+        for (PlayerWatchRecord record : records.values()) {
+            if (!record.isValid || !record.isLoadedToPlayer) continue;
+            ServerPlayer player = record.player;
+            PlayerChunkLoading info = playerInfoMap.get(player);
+            if (info == null || info.particlePortals.isEmpty() || player.isRemoved()) continue;
+            if (position == null) position = new Vec3(x, y, z);
+            // The normal world loop already reached this player.
+            if (player.level() == level && player.blockPosition().closerToCenterThan(position, radius)) continue;
+            for (int i = 0; i < info.particlePortals.size(); i++) {
+                Portal portal = info.particlePortals.get(i);
+                if (portal.isRemoved() || portal.level() != player.level() || portal.getDestDim() != level.dimension()
+                    || !portal.isVisible() || !portal.broadcastToPlayer(player)) continue;
+                if (portal.transformPoint(player.getEyePosition()).distanceToSqr(position) < radius * radius) {
+                    PacketRedirection.sendRedirectedPacket(player.connection, packet, level.dimension());
+                    extra++;
+                    break;
+                }
+            }
+        }
+        return extra;
+    }
+
     public static boolean isPlayerWatchingChunk(
         ServerPlayer player,
         ResourceKey<Level> dimension,
         int x, int z,
         Predicate<PlayerWatchRecord> predicate
     ) {
-        long chunkPos = ChunkPos.pack(x, z);
-        
-        var recordMap = getDimChunkWatchRecords(dimension).get(chunkPos);
+        var recordMap = getWatchRecordForChunk(dimension, x, z);
         if (recordMap == null) {
             return false;
         }
@@ -421,11 +456,7 @@ public class ImmPtlChunkTracking {
             return false;
         }
         
-        if (!record.isLoadedToPlayer) {
-            return false;
-        }
-        
-        return predicate.test(record);
+        return record.isValid && record.isLoadedToPlayer && predicate.test(record);
     }
     
     public static boolean isPlayerWatchingChunk(
@@ -465,7 +496,7 @@ public class ImmPtlChunkTracking {
         if (records == null) {
             return Stream.empty();
         }
-        return records.values().stream().filter(e -> e.isLoadedToPlayer).map(e -> e.player);
+        return records.values().stream().filter(e -> e.isValid && e.isLoadedToPlayer).map(e -> e.player);
     }
     
     public static List<ServerPlayer> getPlayersViewingChunk(
@@ -485,7 +516,7 @@ public class ImmPtlChunkTracking {
         
         ArrayList<ServerPlayer> result = new ArrayList<>();
         for (ImmPtlChunkTracking.PlayerWatchRecord rec : recs.values()) {
-            if (rec.isLoadedToPlayer && (!boundaryOnly || rec.isBoundary)) {
+            if (rec.isValid && rec.isLoadedToPlayer && (!boundaryOnly || rec.isBoundary)) {
                 result.add(rec.player);
             }
         }
@@ -498,7 +529,9 @@ public class ImmPtlChunkTracking {
     public static Object2ObjectOpenHashMap<ServerPlayer, PlayerWatchRecord> getWatchRecordForChunk(
         ResourceKey<Level> dimension, int x, int z
     ) {
-        return getDimChunkWatchRecords(dimension).get(ChunkPos.pack(x, z));
+        // Queries must not resurrect a removed dimension's watch map.
+        var dimensionRecords = chunkWatchRecords.get(dimension);
+        return dimensionRecords == null ? null : dimensionRecords.get(ChunkPos.pack(x, z));
     }
     
     public static void forceRemovePlayer(ServerPlayer oldPlayer) {
@@ -510,9 +543,12 @@ public class ImmPtlChunkTracking {
                 Object2ObjectOpenHashMap<ServerPlayer, PlayerWatchRecord> records = e.getValue();
                 PlayerWatchRecord rec = records.remove(oldPlayer);
                 if (rec != null) {
-                    PacketRedirection.sendRedirectedMessage(
-                        oldPlayer, dim, new ClientboundForgetLevelChunkPacket(ChunkPos.unpack(chunkPos))
-                    );
+                    rec.isValid = false;
+                    if (rec.isLoadedToPlayer) {
+                        PacketRedirection.sendRedirectedMessage(
+                            oldPlayer, dim, new ClientboundForgetLevelChunkPacket(ChunkPos.unpack(chunkPos))
+                        );
+                    }
                 }
                 
                 return records.isEmpty();
@@ -524,46 +560,42 @@ public class ImmPtlChunkTracking {
         ResourceKey<Level> dim = world.dimension();
         MinecraftServer server = world.getServer();
         
-        var map =
-            chunkWatchRecords.get(dim);
-        
-        if (map == null) {
-            return;
-        }
-        
-        map.forEach((chunkPos, records) -> {
-            var unloadPacket = PacketRedirection.createRedirectedMessage(
-                server,
-                dim, new ClientboundForgetLevelChunkPacket(ChunkPos.unpack(chunkPos))
-            );
-            for (PlayerWatchRecord record : records.values()) {
-                if (record.isValid && record.isLoadedToPlayer) {
-                    record.player.connection.send(unloadPacket);
+        // A loader can exist before the first watch record. Always remove the loaders too.
+        var map = chunkWatchRecords.remove(dim);
+        if (map != null) {
+            map.forEach((chunkPos, records) -> {
+                net.minecraft.network.protocol.Packet<?> unloadPacket = null;
+                for (PlayerWatchRecord record : records.values()) {
+                    if (record.isValid && record.isLoadedToPlayer) {
+                        if (unloadPacket == null) {
+                            unloadPacket = PacketRedirection.createRedirectedMessage(
+                                server, dim, new ClientboundForgetLevelChunkPacket(ChunkPos.unpack(chunkPos))
+                            );
+                        }
+                        record.player.connection.send(unloadPacket);
+                    }
+                    record.isValid = false;
+                    if (record.pendingIndex >= 0) {
+                        PlayerChunkLoading info = playerInfoMap.get(record.player);
+                        if (info != null) {
+                            info.removePending(record);
+                        }
+                    }
                 }
-                record.isValid = false;
-            }
-        });
-        
-        chunkWatchRecords.remove(dim);
-        
-        additionalChunkLoaders.removeIf(chunkLoader -> {
-            return chunkLoader.dimension() == dim;
-        });
-        
-        for (PlayerChunkLoading playerInfo : playerInfoMap.values()) {
-            playerInfo.additionalChunkLoaders.removeIf(l -> l.dimension() == dim);
+            });
+        }
+        additionalChunkLoaders.removeIf(loader -> loader.dimension() == dim);
+        for (PlayerChunkLoading info : playerInfoMap.values()) {
+            info.additionalChunkLoaders.removeIf(loader -> loader.dimension() == dim);
+            info.visibleDimensions.remove(dim);
+            info.particlePortals.removeIf(portal -> portal.level() == world || portal.getDestDim() == dim);
         }
     }
-    
+
     public static boolean shouldLoadDimension(ResourceKey<Level> dimension) {
-        if (!chunkWatchRecords.containsKey(dimension)) {
-            return false;
-        }
-        var map =
-            chunkWatchRecords.get(dimension);
-        return !map.isEmpty();
+        return getLoadedChunkNum(dimension) != 0;
     }
-    
+
     public static void addGlobalAdditionalChunkLoader(
         MinecraftServer server,
         ChunkLoader chunkLoader
@@ -595,7 +627,8 @@ public class ImmPtlChunkTracking {
     }
     
     public static int getLoadedChunkNum(ResourceKey<Level> dimension) {
-        return getDimChunkWatchRecords(dimension).size();
+        var records = chunkWatchRecords.get(dimension);
+        return records == null ? 0 : records.size();
     }
     
     public static void addPerPlayerAdditionalChunkLoader(

@@ -3,6 +3,7 @@ package qouteall.imm_ptl.core.render;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -28,8 +29,10 @@ import qouteall.imm_ptl.core.collision.PortalCollisionHandler;
 import qouteall.imm_ptl.core.compat.iris_compatibility.IrisInterface;
 import qouteall.imm_ptl.core.ducks.IEEntity;
 import qouteall.imm_ptl.core.ducks.IEEntityRenderState;
+import qouteall.imm_ptl.core.ducks.IEEntityShadow;
 import qouteall.imm_ptl.core.portal.Mirror;
 import qouteall.imm_ptl.core.portal.Portal;
+import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import qouteall.imm_ptl.core.render.portalview.PortalViewRenderer;
 import qouteall.q_misc_util.my_util.DQuaternion;
 
@@ -47,7 +50,7 @@ import java.util.WeakHashMap;
  * the entities of a level (main view, portal views, nested views: {@code MixinLevelExtractor_CrossPortal}), every
  * entity (of any client level) that collides with a portal leading INTO that level and is partly behind the portal
  * plane gets an extra EntityRenderState: the entity's normal render state (interpolated pose of its own level),
- * moved to the transformed position, lit by the destination level, without shadow/leash, and with the portal's
+ * moved to the transformed position, lit by the destination level, without a leash, and with the portal's
  * rotation and scale applied around the entity anchor when it is submitted ({@code MixinEntityRenderDispatcher_CrossPortal}).
  * <ul>
  * <li>Seen through the portal: the projection is in the destination view, the oblique clip plane of the view keeps
@@ -60,8 +63,9 @@ import java.util.WeakHashMap;
  * views are active and supported (Iris G-buffer entity programs clip to the portal plane via
  * {@code IrisPortalClipping}); disabled when Iris portal views fall back to placeholders or by the config option
  * {@code correctCrossPortalEntityRendering}. Any error disables the feature for the session (logged once).
- * Known limit: the main view cannot clip, so the projection's part that is not through yet can be seen from behind
- * the frame (the same holds for the real entity's part that is already through).
+ * Planar crossings clip standard packed model quads on both sides, including a camera behind the frame.
+ * Vanilla contact shadows are extracted from each level's own floor and clipped using the same plane.
+ * Separate custom geometry and items do not share this model path.
  */
 public class CrossPortalEntityRenderer {
     private static final Logger LOGGER = LoggerFactory.getLogger(CrossPortalEntityRenderer.class);
@@ -194,7 +198,7 @@ public class CrossPortalEntityRenderer {
             float partialTick = getPartialTick(entity, deltaTracker);
             for (PortalCollisionEntry collision : new ArrayList<>(collisionHandler.portalCollisions)) {
                 Portal portal = collision.portal;
-                if (!isProjectingPortal(portal, entity, dim)) {
+                if (!canProject(portal, entity) || portal.getDestDim() != dim) {
                     continue;
                 }
                 if (!isPartlyThrough(entity, portal, partialTick)) {
@@ -220,12 +224,27 @@ public class CrossPortalEntityRenderer {
         return deltaTracker.getGameTimeDeltaPartialTick(!entity.level().tickRateManager().isEntityFrozen(entity));
     }
 
-    private static boolean isProjectingPortal(Portal portal, Entity entity, ResourceKey<Level> dim) {
+    public static boolean canShowFirstPersonBody(Camera camera, DeltaTracker deltaTracker) {
+        if (!PortalRendering.isRendering() || PortalRendering.shouldHideLocalPlayer()
+            || !(camera.entity() instanceof LocalPlayer player)) {
+            return false;
+        }
+        Vec3 pos = player.getPosition(getPartialTick(player, deltaTracker));
+        AABB bounds = player.getBoundingBox().move(pos.subtract(player.position()));
+        return cameraClearsBody(bounds, camera.position());
+    }
+
+    static boolean cameraClearsBody(AABB bounds, Vec3 cameraPos) {
+        // Allow for head rotation, worn gear, scaled players and the camera near plane.
+        double margin = Math.max(0.05, bounds.getXsize() * 0.25);
+        return !bounds.inflate(margin).contains(cameraPos);
+    }
+
+    private static boolean canProject(Portal portal, Entity entity) {
         return portal != null
             && !(portal instanceof Mirror)
             && !portal.isRemoved()
             && portal.level() == entity.level()
-            && portal.getDestDim() == dim
             && portal.isPortalValid();
     }
 
@@ -236,20 +255,39 @@ public class CrossPortalEntityRenderer {
     private static boolean isPartlyThrough(Entity entity, Portal portal, float partialTick) {
         Vec3 pos = entity.getPosition(partialTick);
         AABB box = entity.getBoundingBox().move(pos.subtract(entity.position()));
-        Vec3 center = box.getCenter();
-        if (portal.getDistanceToPlane(center) < 0) {
-            return false;
+        return straddles(box, portal.getOriginPos(), portal.getNormal());
+    }
+
+    static boolean straddles(AABB box, Vec3 origin, Vec3 normal) {
+        if (box.getCenter().subtract(origin).dot(normal) < 0) return false;
+        // The corner furthest behind the plane minimizes each term of the dot
+        // product independently. No need to build and test all eight corners.
+        double x = normal.x >= 0 ? box.minX : box.maxX;
+        double y = normal.y >= 0 ? box.minY : box.maxY;
+        double z = normal.z >= 0 ? box.minZ : box.maxZ;
+        return (x - origin.x) * normal.x + (y - origin.y) * normal.y + (z - origin.z) * normal.z < 0;
+    }
+
+    public static void markCrossingModel(Entity entity, float partialTick, EntityRenderState state) {
+        IEEntityRenderState access = (IEEntityRenderState) state;
+        access.ip_setModelClip(null);
+        if (disabled || collidedEntities.isEmpty() || entity instanceof Portal) return;
+        try {
+            Entity carrier = entity.isPassenger() ? entity.getRootVehicle() : entity;
+            PortalCollisionHandler handler = ((IEEntity) carrier).ip_getPortalCollisionHandler();
+            if (handler == null || handler.portalCollisions.isEmpty() || !isEnabled()) return;
+            for (PortalCollisionEntry collision : handler.portalCollisions) {
+                Portal portal = collision.portal;
+                if (canProject(portal, carrier) && portal.getPortalShape().isPlanar()
+                    && isPartlyThrough(carrier, portal, partialTick)) {
+                    access.ip_setModelClip(new ModelClipPlane(portal.getOriginPos(), portal.getNormal()));
+                    return;
+                }
+            }
         }
-        double minDistance = Double.MAX_VALUE;
-        for (int i = 0; i < 8; i++) {
-            Vec3 corner = new Vec3(
-                (i & 1) == 0 ? box.minX : box.maxX,
-                (i & 2) == 0 ? box.minY : box.maxY,
-                (i & 4) == 0 ? box.minZ : box.maxZ
-            );
-            minDistance = Math.min(minDistance, portal.getDistanceToPlane(corner));
+        catch (Throwable e) {
+            disable(e);
         }
-        return minDistance < 0;
     }
 
     private static AABB transformBox(Portal portal, AABB box) {
@@ -275,15 +313,15 @@ public class CrossPortalEntityRenderer {
         Entity entity, Portal portal, float partialTick, ClientLevel level, Camera camera, Frustum frustum,
         EntityRenderDispatcher dispatcher, LevelRenderState output, Set<Entity> done
     ) {
-        if (entity.isRemoved() || !done.add(entity)) {
+        if (entity.isRemoved() || done.contains(entity)) {
             return;
         }
-        // first person: the virtual camera would be inside the projection's head
-        if (entity == camera.entity() && !camera.isDetached()) {
+        boolean firstPerson = entity == camera.entity() && !camera.isDetached();
+        if (firstPerson && (!PortalRendering.isRendering() || !(entity instanceof LocalPlayer))) {
             return;
         }
-        // vanilla never renders another LocalPlayer than the camera entity
-        if (entity instanceof LocalPlayer && entity != camera.entity()) {
+        if (entity instanceof LocalPlayer && (entity != camera.entity() || PortalRendering.shouldHideLocalPlayer()
+            || (PortalRendering.isRendering() && !portal.getDoRenderPlayer()))) {
             return;
         }
 
@@ -292,7 +330,8 @@ public class CrossPortalEntityRenderer {
         if (box.hasNaN()) {
             return;
         }
-        if (!frustum.isVisible(transformBox(portal, box).inflate(0.5))) {
+        AABB projected = transformBox(portal, box);
+        if ((firstPerson && !cameraClearsBody(projected, camera.position())) || !frustum.isVisible(projected.inflate(0.5))) {
             return;
         }
 
@@ -326,7 +365,17 @@ public class CrossPortalEntityRenderer {
             );
         }
 
+        // A projection was extracted from the original entity and can carry its
+        // source plane. Replace it with the exit plane in destination coordinates.
+        ((IEEntityRenderState) state).ip_setModelClip(portal.getPortalShape().isPlanar()
+            ? new ModelClipPlane(portal.getDestPos(), portal.getContentDirection()) : null);
+        // Recalculate using the exit floor, brightness and camera distance. The
+        // original shadow blocks and their positions belong to the source level.
+        if (portal.getPortalShape().isPlanar()) {
+            ((IEEntityShadow) dispatcher.getRenderer(entity)).ip_extractShadow(state, Minecraft.getInstance(), level);
+        }
         output.entityRenderStates.add(state);
+        done.add(entity);
     }
 
     /**

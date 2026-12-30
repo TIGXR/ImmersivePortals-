@@ -24,6 +24,7 @@ import qouteall.imm_ptl.core.IPGlobal;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 
 /**
  * Lightweight vanilla Minecraft configuration screen backed directly by {@link IPConfig}
@@ -39,8 +40,10 @@ public class IPVanillaConfigScreen extends Screen {
         "maxPortalLayer",
         "enableCrossPortalSound",
         "pureMirror",
+        "renderYourselfInPortal",
         "correctCrossPortalEntityRendering",
         "reducedPortalRendering",
+        "livePortalDistance",
         "netherPortalOverlay",
         "enableNetherPortalEffect",
         "enableClientPerformanceAdjustment",
@@ -73,8 +76,10 @@ public class IPVanillaConfigScreen extends Screen {
     private int maxPortalLayer;
     private boolean enableCrossPortalSound;
     private boolean pureMirror;
+    private boolean renderYourselfInPortal;
     private boolean correctCrossPortalEntityRendering;
     private boolean reducedPortalRendering;
+    private int livePortalDistance;
     private boolean netherPortalOverlay;
     private boolean enableNetherPortalEffect;
     private boolean enableClientPerformanceAdjustment;
@@ -106,8 +111,10 @@ public class IPVanillaConfigScreen extends Screen {
         this.maxPortalLayer = src.maxPortalLayer;
         this.enableCrossPortalSound = src.enableCrossPortalSound;
         this.pureMirror = src.pureMirror;
+        this.renderYourselfInPortal = src.renderYourselfInPortal;
         this.correctCrossPortalEntityRendering = src.correctCrossPortalEntityRendering;
         this.reducedPortalRendering = src.reducedPortalRendering;
+        this.livePortalDistance = src.livePortalDistance;
         this.netherPortalOverlay = src.netherPortalOverlay;
         this.enableNetherPortalEffect = src.enableNetherPortalEffect;
         this.enableClientPerformanceAdjustment = src.enableClientPerformanceAdjustment;
@@ -137,8 +144,10 @@ public class IPVanillaConfigScreen extends Screen {
         dst.maxPortalLayer = this.maxPortalLayer;
         dst.enableCrossPortalSound = this.enableCrossPortalSound;
         dst.pureMirror = this.pureMirror;
+        dst.renderYourselfInPortal = this.renderYourselfInPortal;
         dst.correctCrossPortalEntityRendering = this.correctCrossPortalEntityRendering;
         dst.reducedPortalRendering = this.reducedPortalRendering;
+        dst.livePortalDistance = this.livePortalDistance;
         dst.netherPortalOverlay = this.netherPortalOverlay;
         dst.enableNetherPortalEffect = this.enableNetherPortalEffect;
         dst.enableClientPerformanceAdjustment = this.enableClientPerformanceAdjustment;
@@ -213,8 +222,11 @@ public class IPVanillaConfigScreen extends Screen {
         list.addWidget(intSlider("maxPortalLayer", this.maxPortalLayer, 0, 10, true, v -> this.maxPortalLayer = v));
         list.addWidget(boolToggle("enableCrossPortalSound", this.enableCrossPortalSound, false, v -> this.enableCrossPortalSound = v));
         list.addWidget(boolToggle("pureMirror", this.pureMirror, true, v -> this.pureMirror = v));
+        list.addWidget(boolToggle("renderYourselfInPortal", this.renderYourselfInPortal, true, v -> this.renderYourselfInPortal = v));
         list.addWidget(boolToggle("correctCrossPortalEntityRendering", this.correctCrossPortalEntityRendering, true, v -> this.correctCrossPortalEntityRendering = v));
         list.addWidget(boolToggle("reducedPortalRendering", this.reducedPortalRendering, false, v -> this.reducedPortalRendering = v));
+        list.addWidget(intSlider("livePortalDistance", this.livePortalDistance, 0, IPConfig.MAX_LIVE_PORTAL_DISTANCE,
+            true, v -> this.livePortalDistance = v));
         list.addWidget(boolToggle("netherPortalOverlay", this.netherPortalOverlay, false, v -> this.netherPortalOverlay = v));
         list.addWidget(boolToggle("enableNetherPortalEffect", this.enableNetherPortalEffect, false, v -> this.enableNetherPortalEffect = v));
         list.addWidget(boolToggle("enableClientPerformanceAdjustment", this.enableClientPerformanceAdjustment, true, v -> this.enableClientPerformanceAdjustment = v));
@@ -266,11 +278,20 @@ public class IPVanillaConfigScreen extends Screen {
     private AbstractWidget intSlider(
         String key, int initial, int min, int max, boolean hasTooltip, IntConsumer onChange
     ) {
-        IntSliderWidget slider = new IntSliderWidget(optionLabel(key), initial, min, max, onChange);
+        IntFunction<Component> format = key.equals("livePortalDistance")
+            ? IPVanillaConfigScreen::livePortalDistanceLabel
+            : value -> Component.literal(Integer.toString(value));
+        IntSliderWidget slider = new IntSliderWidget(optionLabel(key), initial, min, max, onChange, format);
         if (hasTooltip) {
             slider.setTooltip(Tooltip.create(optionTooltip(key)));
         }
         return slider;
+    }
+
+    static Component livePortalDistanceLabel(int blocks) {
+        String prefix = PREFIX + "option.livePortalDistance.";
+        if (blocks == 0) return Component.translatable(prefix + "auto");
+        return Component.translatable(prefix + (blocks == 1 ? "block" : "blocks"), blocks);
     }
 
     private static Component optionLabel(String key) {
@@ -298,14 +319,16 @@ public class IPVanillaConfigScreen extends Screen {
         private final int min;
         private final int max;
         private final IntConsumer onChange;
+        private final IntFunction<Component> format;
         private int currentValue;
 
-        IntSliderWidget(Component label, int initial, int min, int max, IntConsumer onChange) {
+        IntSliderWidget(Component label, int initial, int min, int max, IntConsumer onChange, IntFunction<Component> format) {
             super(0, 0, ROW_WIDTH, 20, Component.empty(), normalize(initial, min, max));
             this.label = label;
             this.min = min;
             this.max = max;
             this.onChange = onChange;
+            this.format = format;
             this.currentValue = Math.clamp(initial, min, max);
             updateMessage();
         }
@@ -319,7 +342,7 @@ public class IPVanillaConfigScreen extends Screen {
 
         @Override
         protected void updateMessage() {
-            this.setMessage(Component.empty().append(this.label).append(": ").append(Integer.toString(this.currentValue)));
+            this.setMessage(Component.empty().append(this.label).append(": ").append(format.apply(this.currentValue)));
         }
 
         @Override

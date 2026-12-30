@@ -179,6 +179,25 @@ class PortalCompatMixinsTest {
     }
 
     @Test
+    void glassGuardOnlyTargetsAnUnguardedWorkerResubmission() {
+        ClassNode node = new ClassNode();
+        assertFalse(IPCompatMixinPlugin.matchesGlassRemoteScene(node));
+        String owner = "net/minecraft/server/MinecraftServer";
+        MethodNode handler = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "onLightChanged",
+            "(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/LightLayer;"
+                + "Lnet/minecraft/core/SectionPos;)V", null, null);
+        node.methods.add(handler);
+        handler.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, owner, "isSameThread", "()Z", false));
+        assertFalse(IPCompatMixinPlugin.matchesGlassRemoteScene(node));
+        handler.instructions.add(new MethodInsnNode(
+            Opcodes.INVOKEVIRTUAL, owner, "execute", "(Ljava/lang/Runnable;)V", false
+        ));
+        assertTrue(IPCompatMixinPlugin.matchesGlassRemoteScene(node));
+        handler.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, owner, "isStopped", "()Z", false));
+        assertFalse(IPCompatMixinPlugin.matchesGlassRemoteScene(node));
+    }
+
+    @Test
     void matchesEuphoriaDimensionShaderRefreshBytecodeContract() {
         ClassNode empty = new ClassNode();
         assertFalse(IPCompatMixinPlugin.matchesEuphoriaDimensionShaderRefresh(empty));
@@ -405,6 +424,7 @@ class PortalCompatMixinsTest {
         assertTrue(json.contains("\"iris.MixinIrisPipelineManager\""));
         assertTrue(json.contains("\"iris.MixinIrisRenderingPipeline\""));
         assertTrue(json.contains("\"iris.MixinIrisLevelExtractor\""));
+        assertTrue(json.contains("\"iris.MixinIrisShadowRenderer\""));
         assertTrue(json.contains("\"euphoria.MixinEuphoriaDimensionShaderRefresh\""));
         assertTrue(json.contains("\"fwa.MixinFancyWorldAnimationsClient\""));
         assertTrue(json.contains("\"litematica.MixinLitematicaLevelRenderer\""));
@@ -598,6 +618,14 @@ class PortalCompatMixinsTest {
         assertEquals(List.of("addNonDynamicUniforms"), frameInject.get("method"));
         assertEquals(0, frameInject.get("require"));
     }
+    @Test
+    void irisShadowFilterRequiresBothEntityAndPlayerOnlyPaths() throws IOException {
+        ClassNode shadow = readClassNode("net/irisshaders/iris/shadows/ShadowRenderer.class");
+        assertTrue(IPCompatMixinPlugin.matchesIrisShadowRenderer(shadow));
+        shadow.methods.removeIf(method -> method.name.equals("renderShadows") || method.name.equals("renderShadowPass"));
+        assertFalse(IPCompatMixinPlugin.matchesIrisShadowRenderer(shadow));
+    }
+
     private static ClassNode readClassNode(String resourcePath) throws IOException {
         try (InputStream in = PortalCompatMixinsTest.class.getClassLoader().getResourceAsStream(resourcePath)) {
             assertNotNull(in, "Compiled class not found: " + resourcePath);

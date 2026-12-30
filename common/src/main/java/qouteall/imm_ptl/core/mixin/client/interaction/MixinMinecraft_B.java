@@ -8,7 +8,6 @@ import net.minecraft.world.phys.HitResult;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import qouteall.imm_ptl.core.ClientWorldLoader;
 import qouteall.imm_ptl.core.block_manipulation.BlockManipulationClient;
 
 @Mixin(Minecraft.class)
@@ -42,7 +41,6 @@ public abstract class MixinMinecraft_B {
         )
     )
     private boolean wrapStartAttack(Minecraft instance, Operation<Boolean> original) {
-        ClientLevel remoteWorld = BlockManipulationClient.getRemotePointedWorld();
         if (BlockManipulationClient.isPointingToPortal()) {
             BlockManipulationClient.withSwitchedContext(
                 () -> original.call(instance),
@@ -109,7 +107,8 @@ public abstract class MixinMinecraft_B {
     )
     private void wrapPickBlock(Minecraft instance, Operation<Void> original) {
         if (BlockManipulationClient.isPointingToPortal()) {
-            ClientLevel remoteWorld = ClientWorldLoader.getWorld(BlockManipulationClient.remotePointedDim);
+            ClientLevel remoteWorld = BlockManipulationClient.getRemotePointedWorld();
+            if (remoteWorld == null) return;
             ClientLevel oldWorld = this.level;
             HitResult oldTarget = this.hitResult;
             

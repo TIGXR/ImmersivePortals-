@@ -1,71 +1,85 @@
 # Immersive Portals Continued
 
-> **The most up-to-date, actively maintained fork of Immersive Portals**, updated and stabilized for modern Minecraft (**26.1**, **26.2**, **26.3** & **26.4**) with **Fabric**, **NeoForge**, and **MinecraftForge** (`26.1`–`26.3`), Blaze3D/RenderPearl (OpenGL & Vulkan), Sodium, and Iris support.
+![See-through Nether portal in Minecraft with shaders](https://raw.githubusercontent.com/TIGXR/ImmersivePortals-/main/docs/images/immersive-portals-showcase.jpg)
 
-See through portals, walk across dimensions with zero loading screens, and build non-Euclidean spaces — with full support for modern Fabric & NeoForge (`26.1`–`26.4`) and Forge (`26.1`–`26.3`), plus Sodium and Iris shaders.
+See through portals, walk between dimensions without a loading screen, and build spaces that connect in unexpected ways.
 
-![See-through Nether portal in Minecraft with shaders](docs/images/immersive-portals-showcase.jpg)
+**This branch · Minecraft 26.2 · IPC 26.2.0-beta.6**
 
-## Links
+Available for Fabric, NeoForge and Forge. Use the JAR that matches both your Minecraft version and your mod loader.
 
-- **Download on CurseForge:** https://www.curseforge.com/minecraft/mc-mods/ipc
-- **Download on Modrinth:** https://modrinth.com/mod/ipc
-- **Wiki:** https://labs.tigxr.com/wiki/immersive-portals/
-- **Discord (Support, Releases & Bug Reports):** https://discord.gg/jbpVurfmjn
-- **Patreon:** https://www.patreon.com/c/TIGXRLabs
+[CurseForge](https://www.curseforge.com/minecraft/mc-mods/ipc/files/all) · [Modrinth](https://modrinth.com/mod/ipc/versions) · [GitHub releases](https://github.com/TIGXR/ImmersivePortals-/releases) · [Wiki](https://labs.tigxr.com/wiki/immersive-portals/) · [Discord](https://discord.gg/jbpVurfmjn) · [Patreon](https://www.patreon.com/c/TIGXRLabs)
 
-> Additional Minecraft versions and mod loaders will be supported if there is enough demand.
+## Choose a build
 
-## Extensive, Up-to-Date Wiki & Addon Ecosystem
+| Minecraft Java | IPC beta | Loaders | Source branch |
+| --- | --- | --- | --- |
+| 26.4.1 | `26.4.1-beta.3` | Fabric, NeoForge, Forge | [port-26.4.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4.1) |
+| 26.4 | `26.4.0-beta.7` | Fabric, NeoForge | [port-26.4](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4) |
+| 26.3 | `26.3.0-beta.6` | Fabric, NeoForge, Forge | [port-26.3](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.3) |
+| 26.2 | `26.2.0-beta.6` | Fabric, NeoForge, Forge | [port-26.2](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.2) |
+| 26.1, 26.1.1, 26.1.2 | `26.1.0-beta.5` | Fabric, NeoForge, Forge | [port-26.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.1) |
 
-- **Vast, Updated Wiki:** Check the [Immersive Portals Continued Wiki](https://labs.tigxr.com/wiki/immersive-portals/) for comprehensive, up-to-date documentation covering every feature in this release — multi-loader setup, MC 26.4 Vulkan & Sodium/Iris shader pairing, Vivecraft VR, Portal Wand, Dimension Stack, World Wrapping, custom portal datapacks, `/portal` commands, and every config option.
-- **Make Addons & Port Classic Addons:** We actively welcome community developers to build new addons or port classic Immersive Portals addons (such as scale, gravity, and gameplay extensions) to Minecraft `26.1`–`26.4`! Join the [Discord](https://discord.gg/jbpVurfmjn) or open a PR/issue here to get involved.
+The three 26.1 releases share one JAR per loader. Minecraft 26.4 and 26.4.1 have separate builds. Forge support returns in 26.4.1.
 
-## What's New in 26.1, 26.2, 26.3 & 26.4
+## Install or update
 
-- **Minecraft 26.4 ("Deep Freeze") Support:** Live-tested Fabric and NeoForge (`26.4.0.0-beta+`) builds verified on Minecraft 26.4's Vulkan renderer, updated for MC 26.4's `BuiltInClientRegistries.ENTITY_RENDERER`, `PermissionProviderCheck` & `SerializableArgument` command APIs, and `ChunkMap.sendEntityChanges()` entity sync pipeline.
-- **Multi-Loader (Fabric, NeoForge & Forge):** Native **Fabric** and **NeoForge** across **Minecraft 26.4, 26.3, 26.2, and 26.1 / 26.1.1 / 26.1.2**, plus **MinecraftForge** across **26.3, 26.2, and 26.1–26.1.2** (`common/`, `fabric/`, `neoforge/`, `forge/`, and multi-loader `dimlib`). Forge 26.4 will be added once upstream Forge releases for 26.4.
-- **Blaze3D & RenderPearl Portal Renderer:** Rebuilt for Minecraft 26.1/26.2's Blaze3D pipeline and updated for Minecraft 26.3/26.4's RenderPearl API (OpenGL & Vulkan), with Reverse-Z (`26.2`–`26.4`) and Standard-Z (`26.1`) oblique near-plane clipping, dynamic ring-buffer growth, VR/Vivecraft stereo camera fixes, and nested portal/mirror rendering.
-- **Modern Shader & Mod Compatibility:** First-class compatibility with **Sodium 0.9.x** (`0.9.4+mc26.4` verified on Fabric & NeoForge), **Iris 1.11.x & 1.12.x** (`1.12.3+mc26.4` verified on Fabric; NeoForge Iris 26.4 pending upstream), **Mod Menu** (`22.0.0-beta.2` on Fabric 26.4), **Vivecraft**, **Voxy**, **Euphoria Patcher**, **EntityCulling**, **Litematica**, **Fancy World Animations**, and **Sound Physics Remastered**.
-- **Bundled DimLib 1.2.0 & Built-In Config UI:** Ships with **DimLib 1.2.0** bundled via Jar-in-Jar on every loader (no external MidnightLib dependency). **Cloth Config** is bundled on Fabric & NeoForge `26.1`–`26.3`, while **MC `26.4` (Fabric & NeoForge)** (while Cloth Config 26.4 is pending upstream) and **Forge (`26.1`–`26.3`)** use a lightweight built-in vanilla Minecraft config screen backed by the exact same `config/immersive_portals.json` file.
-- **All Core Features Intact:** See-through Nether & End portals, mirrors, seamless teleportation, cross-portal sounds, cross-portal block/entity interaction, Portal Wand, Dimension Stack, World Wrapping, Isometric View, and custom `/portal` commands.
+1. Use Java 25 and a mod loader for your version of Minecraft. We recommend at least 4 GB of RAM for the game.
+2. Download the matching IPC JAR. On Fabric, also install [Fabric API](https://modrinth.com/mod/fabric-api) for the same Minecraft version.
+3. Place the JAR in `mods/` and remove the previous IPC JAR. For multiplayer, install matching builds on the client and the dedicated server.
 
-## Requirements & Compatibility
+All builds include DimLib. Fabric and NeoForge bundle Cloth Config. Forge uses a built-in config screen. Settings are stored in `config/immersive_portals.json`.
 
-- **Minecraft:** `26.4`, `26.3`, `26.2`, and `26.1` / `26.1.1` / `26.1.2`
-- **Mod Loader:**
-  - **Fabric:** Fabric Loader (`>= 0.20.1`) + Fabric API (`0.169.2+26.4` on 26.4) for `26.1`–`26.4`
-  - **NeoForge:** NeoForge `26.4.0.0-beta+` (`26.4`) and NeoForge `26.1` / `26.2` / `26.3`
-  - **MinecraftForge:** Forge `26.1`–`26.1.2` / `26.2` / `26.3` *(Forge 26.4 pending upstream release)*
-- **Java:** 25+
-- **Memory:** 4 GB+ RAM recommended
-- **Dependencies:** **DimLib 1.2.0** is bundled on all loaders (no MidnightLib required). **Cloth Config** is bundled on Fabric & NeoForge `26.1`–`26.3`; MC `26.4` (Fabric & NeoForge) and Forge (`26.1`–`26.3`) use the built-in vanilla config screen with zero extra config dependencies.
-- **MC 26.4 Sodium & Iris:** Tested on Vulkan with **Sodium `0.9.4+mc26.4`** (Fabric & NeoForge) and **Iris `1.12.3+mc26.4`** (Fabric). NeoForge Iris `26.4` is pending upstream release.
-- **MC 26.3 Sodium + Iris Pairing Note:** On Minecraft **26.3**, **Sodium `0.9.3+mc26.3` requires Iris `> 1.12.0`** — use **Iris `1.12.3+mc26.3`** (Iris `1.11.7` requires Sodium `0.9.2`).
+### Minecraft 26.4.1 build versions
 
-## Building from Source
+| Loader | Versions used for the build |
+| --- | --- |
+| Fabric | Fabric Loader `0.20.1` and Fabric API `0.170.0+26.4.1` |
+| NeoForge | `26.4.1.1-beta` |
+| Forge | `26.4.1-68.0.0` |
+
+## What changed on 30 December
+
+- Fixed a case where sprinting through a portal against a wall could send you straight back. Private portals still enforce access rules.
+- **Live Portal Distance** lets you choose when Nether portals reveal the other side. Open Client Config and leave it on Auto, or choose 1–16 blocks. The view fades in as you approach and back to purple as you step away. The updated tooltip explains the range.
+- Dimensions created with `/dims add_dimension` or `/dims clone_dimension` now survive normal restarts along with their portals. New dimensions start ticking immediately.
+- Fixed a resource pack reload failure on Minecraft 26.3 with Fabric API 0.170.0. Packs stayed enabled after restarting with and without Iris and Sodium.
+- Turn off **Render Yourself In Portal** in Client Config to hide your own model, armor and shadow. Use `/portal toggle doRenderPlayer` to change a single face.
+- A headset test passed with Vivecraft 1.3.19 and SteamVR on Fabric 26.3. See the [compatibility guide](https://labs.tigxr.com/wiki/immersive-portals/mod-and-shader-compatibility/#vr-tests) for simulated checks on other builds.
+
+## Modpack and server owners
+
+Back up your world first. Replace the previous IPC JAR on clients and servers together. Use Java 25 and install Fabric API on Fabric.
+
+This update cannot recreate entrances that an older build already deleted. Avoid reapplying Dimension Stack over an existing wrapping zone. To undo a scale change, return through the inverse portal first. The reset stick can leave movement changes in place.
+
+[Read the full changelog](https://labs.tigxr.com/wiki/immersive-portals/whats-new-and-changelog/).
+
+## Building with portals
+
+Create see-through Nether and End portals, mirrors and custom portals. Interact with blocks and entities on the other side, hear sounds through portals, or use Dimension Stack and World Wrapping to connect entire worlds.
+
+The [wiki](https://labs.tigxr.com/wiki/immersive-portals/) covers the Portal Wand, isometric views, custom datapacks and `/portal` commands. See the [compatibility guide](https://labs.tigxr.com/wiki/immersive-portals/mod-and-shader-compatibility/) for Sodium, Iris, Vivecraft and other mods. For example, on Minecraft 26.3, Sodium `0.9.3+mc26.3` pairs with Iris `1.12.3+mc26.3`. Iris `1.11.7` needs Sodium `0.9.2`.
+
+## Build from source
+
+Use JDK 25. Select the source branch from the table before building. For this version, start in a clone of this repository and run the following commands.
 
 ```bash
-# Build and test all active loaders on the checked-out branch
-./gradlew clean test build
-
-# Build a specific loader only
-./gradlew :fabric:build
-./gradlew :neoforge:build
-./gradlew :forge:build   # on port-26.1 / port-26.2 / port-26.3
+git switch port-26.2
+./gradlew :fabric:build :neoforge:build :forge:build
 ```
 
-The packaged mod JARs are output to:
-- `fabric/build/libs/`
-- `neoforge/build/libs/`
-- `forge/build/libs/` *(on `port-26.1`–`port-26.3`)*
+On Windows, use `.\gradlew.bat` in PowerShell. To build just one loader, run its task on its own. For example, `./gradlew :fabric:build`. On Minecraft 26.4, omit `:forge:build`.
 
-> ### ❤️ Thank You to the Original Creator
->
-> **[Immersive Portals](https://modrinth.com/mod/immersiveportals)** by **[qouteall](https://modrinth.com/user/qouteall)** is easily one of the most groundbreaking Minecraft mods ever created.  
-> Huge thank you to **qouteall** and the **iPortalTeam** for open-sourcing this incredible project under Apache-2.0 and making continued ports like this possible. 🙏
+Each loader writes its mod JAR to `build/libs/` inside the loader directory. For example, a Fabric build goes to `fabric/build/libs/`.
 
-## Credits & License
+We welcome addons and ports of classic extensions. Join the [Discord](https://discord.gg/jbpVurfmjn) or [open an issue](https://github.com/TIGXR/ImmersivePortals-/issues) to discuss compatibility.
 
-Licensed under the **Apache License 2.0** (see [LICENSE](LICENSE)).  
-Original mod by **qouteall** & **iPortalTeam**, prior 26.x porting by **Dynamotivation**, **CaseBacon**, and **Kurokekkon**, maintained by **TIGXR Labs**.
+## Credits and license
+
+Thank you to [qouteall](https://modrinth.com/user/qouteall) and the **iPortalTeam** for creating and open-sourcing [Immersive Portals](https://modrinth.com/mod/immersiveportals) and DimLib.
+
+**Dynamotivation**, **CaseBacon** and **Kurokekkon** contributed earlier 26.x porting work. **TIGXR Labs** maintains Immersive Portals Continued.
+
+Licensed under the [Apache License 2.0](LICENSE).

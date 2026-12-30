@@ -1,12 +1,8 @@
 package qouteall.dimlib;
 
 import com.google.common.collect.ImmutableList;
-import com.mojang.serialization.DynamicOps;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.MappedRegistry;
-import net.minecraft.core.RegistrationInfo;
 import net.minecraft.core.Registry;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
@@ -19,8 +15,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.dimension.LevelStem;
+import net.minecraft.world.level.levelgen.WorldDimensions;
 import net.minecraft.world.level.levelgen.WorldGenSettings;
-import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.storage.DerivedLevelData;
 import net.minecraft.world.level.storage.ServerLevelData;
 import net.minecraft.world.level.storage.WorldData;
@@ -34,7 +30,9 @@ import qouteall.dimlib.platform.DimLibPlatform;
 
 import java.io.IOException;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 
 public class DynamicDimensionsImpl {
     private static final Logger LOGGER = LogManager.getLogger();
@@ -59,7 +57,8 @@ public class DynamicDimensionsImpl {
         Validate.isTrue(server.isSameThread(), "this should be called in server main thread");
         Validate.isTrue(server.isRunning(), "Server is not running");
         
-        if (server.getLevel(dimensionResourceKey) != null) {
+        if (server.getLevel(dimensionResourceKey) != null ||
+            DimensionAPI.dimensionExistsInRegistry(server, dimensionId)) {
             throw new RuntimeException("Dimension " + dimensionId + " already exists.");
         }
         
@@ -94,20 +93,9 @@ public class DynamicDimensionsImpl {
         
         ((IMinecraftServer) server).dimlib_addDimensionToWorldMap(dimensionResourceKey, newWorld);
         
-        /**
-         * register it into registry, so it will be saved in
-         * {@link WorldGenSettings#encode(DynamicOps, WorldOptions, RegistryAccess)} ,
-         * so it will be saved into level.dat
-         * */
-        Registry<LevelStem> levelStemRegistry = server.registryAccess().lookupOrThrow(Registries.LEVEL_STEM);
-        ((IMappedRegistry) levelStemRegistry).dimlib_setIsFrozen(false);
-        ((MappedRegistry<LevelStem>) levelStemRegistry).register(
-            ResourceKey.create(Registries.LEVEL_STEM, dimensionId),
-            levelStem,
-            RegistrationInfo.BUILT_IN // use built-in registration info for now
-        );
-        ((IMappedRegistry) levelStemRegistry).dimlib_setIsFrozen(true);
-        
+        DimensionImpl.directlyRegisterLevelStem(server, dimensionId, levelStem);
+        updateSavedDimension(server, dimensionId, Optional.of(levelStem));
+
         LOGGER.info("Added Dimension {}", dimensionId);
         DimLibPlatform.get().onDynamicDimensionLoad(newWorld);
         
@@ -119,6 +107,26 @@ public class DynamicDimensionsImpl {
         DimensionAPI.SERVER_DIMENSION_DYNAMIC_UPDATE_EVENT.invoker().run(server, server.levelKeys());
     }
     
+    // In 26.x the live registry and the saved world generation settings are separate.
+    // Copy only the saved entries so temporary dimensions from other mods stay temporary.
+    private static void updateSavedDimension(
+        MinecraftServer server, Identifier id, Optional<LevelStem> stem
+    ) {
+        IMinecraftServer access = (IMinecraftServer) server;
+        WorldGenSettings settings = access.dimlib_getWorldGenSettings();
+        var dimensions = new LinkedHashMap<>(settings.dimensions().dimensions());
+        ResourceKey<LevelStem> key = ResourceKey.create(Registries.LEVEL_STEM, id);
+        if (stem.isPresent()) {
+            dimensions.put(key, stem.get());
+        }
+        else if (dimensions.remove(key) == null) {
+            return;
+        }
+        access.dimlib_setWorldGenSettings(
+            new WorldGenSettings(settings.options(), new WorldDimensions(dimensions))
+        );
+    }
+
     public static void removeDimensionDynamically(ServerLevel world) {
         MinecraftServer server = world.getServer();
         
@@ -135,6 +143,9 @@ public class DynamicDimensionsImpl {
         LOGGER.info("Started Removing Dimension {}", dimension.identifier());
         
         ((IMinecraftServer) server).dimlib_addTask(() -> {
+            // Two commands can queue removal before the end of a single tick.
+            // Never close a world twice or remove a replacement with the same ID.
+            if (server.getLevel(dimension) != world) return;
             DimensionAPI.SERVER_PRE_REMOVE_DIMENSION_EVENT.invoker().accept(world);
             
             evacuatePlayersFromDimension(world);
@@ -144,10 +155,8 @@ public class DynamicDimensionsImpl {
             long startTime = System.nanoTime();
             long lastLogTime = System.nanoTime();
             
-            isRemovingDimension = true;
-            
             ((IMinecraftServer) server).dimlib_removeDimensionFromWorldMap(dimension);
-            
+            isRemovingDimension = true;
             try {
                 while (world.getChunkSource().chunkMap.hasWork()) {
                     world.getChunkSource().deactivateTicketsOnClosing();
@@ -171,8 +180,9 @@ public class DynamicDimensionsImpl {
             catch (Throwable e) {
                 LOGGER.error("Error when waiting for chunk tasks", e);
             }
-            
-            isRemovingDimension = false;
+            finally {
+                isRemovingDimension = false;
+            }
             
             LOGGER.info(
                 "Finished chunk tasks in {} seconds",
@@ -187,7 +197,11 @@ public class DynamicDimensionsImpl {
             
             DimLibPlatform.get().onDynamicDimensionUnload(world);
             
-            server.saveAllChunks(false, true, false);
+            updateSavedDimension(server, dimension.identifier(), Optional.empty());
+            // The level is already outside the live map. Closing it below saves
+            // its chunks, entities and level data. Flush the server's saved settings
+            // without blocking on every chunk of every unrelated dimension.
+            server.getDataStorage().saveAndJoin();
             
             try {
                 world.close();
@@ -196,7 +210,6 @@ public class DynamicDimensionsImpl {
                 LOGGER.error("Error when closing world", e);
             }
             
-            // force remove it from registry, so it will not be saved into level.dat
             Registry<LevelStem> levelStemRegistry = server.registryAccess()
                 .lookupOrThrow(Registries.LEVEL_STEM);
             ((IMappedRegistry) levelStemRegistry).dimlib_forceRemove(dimension.identifier());

@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import qouteall.imm_ptl.core.chunk_loading.ImmPtlChunkTracking;
 import qouteall.imm_ptl.core.chunk_loading.PlayerChunkLoading;
 import qouteall.imm_ptl.core.ducks.IEChunkMap;
@@ -69,6 +70,19 @@ public abstract class MixinChunkMap_C implements IEChunkMap {
         ci.cancel();
     }
     
+    // Vanilla getPlayers and its border check call this predicate on the level's own
+    // PlayerMap. Leaving the tracking view empty also hid edits from PlayerLookup.tracking.
+    // ChunkHolder keeps its dimension-aware path for remote viewers through portals.
+    @Inject(
+        method = "isChunkTracked(Lnet/minecraft/server/level/ServerPlayer;II)Z",
+        at = @At("HEAD"), cancellable = true
+    )
+    private void ip_isChunkTracked(ServerPlayer player, int x, int z, CallbackInfoReturnable<Boolean> cir) {
+        if (level.getServer().isSameThread()) {
+            cir.setReturnValue(ImmPtlChunkTracking.isPlayerWatchingChunk(player, level.dimension(), x, z));
+        }
+    }
+
     /**
      * Chunks are sent to players by {@link ImmPtlChunkTracking} instead of the vanilla tracking view.
      * This was an @Overwrite; since 26.x the method also registers the chunk holder for change broadcasting

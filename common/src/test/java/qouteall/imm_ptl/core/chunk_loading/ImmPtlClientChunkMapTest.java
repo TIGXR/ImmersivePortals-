@@ -18,6 +18,53 @@ import static org.junit.jupiter.api.Assertions.*;
 class ImmPtlClientChunkMapTest {
 
     @Test
+    void portalExtractionDoesNotConsumePlayerOrSiblingChunkChanges() {
+        var streams = new ImmPtlClientChunkMap.UpdateStreams();
+        var main = streams.extracting;
+        long chunk = ChunkPos.pack(64, 0);
+        long section = SectionPos.asLong(64, 13, 0);
+        try (var portal = new ImmPtlClientChunkMap.PortalUpdates(streams, List.of());
+             var sibling = new ImmPtlClientChunkMap.PortalUpdates(streams, List.of())) {
+            for (var updates : streams.all) {
+                updates.onChunkAdded(64, 0, 13, new boolean[]{true});
+            }
+            portal.extract(() -> {
+                var first = streams.extracting;
+                assertNotSame(main, first);
+                assertTrue(first.addedLoadedChunks().contains(chunk));
+                first.flip();
+                assertTrue(first.addedLoadedChunks().isEmpty());
+                sibling.extract(() -> {
+                    assertTrue(streams.extracting.addedEmptySections().contains(section));
+                    streams.extracting.flip();
+                });
+                assertSame(first, streams.extracting);
+            });
+            assertSame(main, streams.extracting);
+            assertTrue(main.addedLoadedChunks().contains(chunk));
+            assertTrue(main.addedEmptySections().contains(section));
+            for (var updates : streams.all) updates.onChunkRemoved(64, 0, 13, 1);
+            main.flip();
+            portal.extract(() -> assertTrue(streams.extracting.removedLoadedChunks().contains(chunk)));
+        }
+        assertEquals(List.of(main), streams.all);
+    }
+
+    @Test
+    void failedPortalExtractionRestoresPlayerTracking() {
+        var streams = new ImmPtlClientChunkMap.UpdateStreams();
+        var main = streams.extracting;
+        try (var portal = new ImmPtlClientChunkMap.PortalUpdates(streams, List.of())) {
+            assertThrows(IllegalStateException.class, () -> portal.extract(() -> {
+                streams.extracting.flip();
+                throw new IllegalStateException("failed view");
+            }));
+            assertSame(main, streams.extracting);
+        }
+        assertEquals(List.of(main), streams.all);
+    }
+
+    @Test
     void overridesAllMinecraft26_2ClientChunkCacheUpdateTrackingMethods() throws NoSuchMethodException {
         Class<?> clazz = ImmPtlClientChunkMap.class;
         List<Method> required = List.of(
@@ -101,6 +148,43 @@ class ImmPtlClientChunkMapTest {
         assertTrue(buffers.removedEmptySections().contains(s0));
         assertTrue(buffers.addedEmptySections().contains(s1));
         assertFalse(buffers.removedEmptySections().contains(s1));
+    }
+
+    @Test
+    void unrenderedWorldForgetsChunksThatCameAndWentBetweenExtracts() {
+        var buffers = new ImmPtlClientChunkMap.UpdateTrackingBuffers();
+        boolean[] sections = {true, false, true};
+        for (int x = -2048; x < 2048; x++) {
+            buffers.onChunkAdded(x, -x, -4, sections);
+            buffers.onSectionEmptinessChanged(x, -4, -x, false);
+            buffers.onSectionEmptinessChanged(x, -3, -x, true);
+            buffers.onChunkRemoved(x, -x, -4, sections.length);
+        }
+        assertTrue(buffers.addedLoadedChunks().isEmpty());
+        assertTrue(buffers.removedLoadedChunks().isEmpty());
+        assertTrue(buffers.addedEmptySections().isEmpty());
+        assertTrue(buffers.removedEmptySections().isEmpty());
+    }
+
+    @Test
+    void repeatedReplacementStillRemovesAPreviouslyExtractedChunk() {
+        var buffers = new ImmPtlClientChunkMap.UpdateTrackingBuffers();
+        buffers.onChunkAdded(-2, 3, -4, new boolean[]{true, false});
+        buffers.flip();
+        for (int i = 0; i < 3; i++) {
+            buffers.onChunkRemoved(-2, 3, -4, 2);
+            buffers.onChunkAdded(-2, 3, -4, new boolean[]{false, true});
+        }
+        buffers.onChunkRemoved(-2, 3, -4, 2);
+        assertTrue(buffers.removedLoadedChunks().contains(ChunkPos.pack(-2, 3)));
+        assertTrue(buffers.addedLoadedChunks().isEmpty());
+        assertEquals(2, buffers.removedEmptySections().size());
+        assertTrue(buffers.addedEmptySections().isEmpty());
+        buffers.flip();
+        buffers.onChunkAdded(-2, 3, -4, new boolean[]{true, true});
+        buffers.onChunkRemoved(-2, 3, -4, 2);
+        assertTrue(buffers.removedLoadedChunks().isEmpty());
+        assertTrue(buffers.removedEmptySections().isEmpty());
     }
 
     @Test
