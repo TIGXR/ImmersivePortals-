@@ -8,9 +8,9 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ConfigurationTask;
 import net.minecraft.server.network.ServerConfigurationPacketListenerImpl;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraftforge.event.network.GatherLoginConfigurationTasksEvent;
 import net.minecraftforge.eventbus.api.bus.BusGroup;
 import net.minecraftforge.fml.common.Mod;
@@ -61,12 +61,12 @@ public class ImmersivePortalsForge {
             ImmPtlNetworking.TeleportPacket.TYPE,
             asPlayCodec(ImmPtlNetworking.TeleportPacket.CODEC),
             (packet, ctx) -> {
-                ctx.enqueueWork(() -> {
-                    ServerPlayer sender = ctx.getSender();
-                    if (sender != null) {
-                        packet.handle(sender);
-                    }
-                });
+                if (ctx.getConnection().getPacketListener() instanceof ServerGamePacketListenerImpl listener) {
+                    ServerPlayPayloadTask.enqueue(
+                        listener.player.level().getServer().packetProcessor(), listener,
+                        () -> packet.handle(listener.player)
+                    );
+                }
                 ctx.setPacketHandled(true);
             }
         )
@@ -74,12 +74,12 @@ public class ImmersivePortalsForge {
             ImplRemoteProcedureCall.C2SRPCPayload.TYPE,
             asPlayCodec(ImplRemoteProcedureCall.C2SRPCPayload.CODEC),
             (packet, ctx) -> {
-                ctx.enqueueWork(() -> {
-                    ServerPlayer sender = ctx.getSender();
-                    if (sender != null) {
-                        packet.handle(sender);
-                    }
-                });
+                if (ctx.getConnection().getPacketListener() instanceof ServerGamePacketListenerImpl listener) {
+                    ServerPlayPayloadTask.enqueue(
+                        listener.player.level().getServer().packetProcessor(), listener,
+                        () -> packet.handle(listener.player)
+                    );
+                }
                 ctx.setPacketHandled(true);
             }
         )

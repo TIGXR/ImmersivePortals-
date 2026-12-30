@@ -1,8 +1,10 @@
 package qouteall.dimlib;
 
+import net.minecraft.core.Holder;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.RegistrationInfo;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.Identifier;
@@ -11,8 +13,10 @@ import net.minecraft.world.level.dimension.LevelStem;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import qouteall.dimlib.ducks.IMappedRegistry;
+import qouteall.dimlib.mixin.common.IHolderReference;
 
 import java.util.HashSet;
+import java.util.List;
 
 public class DimensionImpl {
     
@@ -36,11 +40,20 @@ public class DimensionImpl {
             ((IMappedRegistry) levelStems).dimlib_setIsFrozen(false);
             
             try {
-                levelStems.register(
+                Holder.Reference<LevelStem> holder = levelStems.register(
                     ResourceKey.create(Registries.LEVEL_STEM, dimensionId),
                     levelStem,
-                    RegistrationInfo.BUILT_IN // use built-in registration info for now
+                    RegistrationInfo.BUILT_IN
                 );
+                // A live registry will not freeze again. Vanilla defers binding until
+                // freeze, while some loaders bind the value at registration time.
+                if (oldIsFrozen) {
+                    @SuppressWarnings("unchecked")
+                    IHolderReference<LevelStem> access = (IHolderReference<LevelStem>) (Object) holder;
+                    if (!holder.isBound()) access.dimlib_bindValue(levelStem);
+                    if (access.dimlib_tags() == null) access.dimlib_bindTags(List.of());
+                    if (access.dimlib_components() == null) holder.bindComponents(DataComponentMap.EMPTY);
+                }
             }
             finally {
                 ((IMappedRegistry) levelStems).dimlib_setIsFrozen(oldIsFrozen);

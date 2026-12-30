@@ -46,6 +46,11 @@ public class IPConfigGUI {
             .setTooltip(optionTooltip("pureMirror"))
             .setSaveConsumer(v -> config.pureMirror = v)
             .build());
+        client.addEntry(entryBuilder.startBooleanToggle(optionLabel("renderYourselfInPortal"), config.renderYourselfInPortal)
+            .setDefaultValue(defaults.renderYourselfInPortal)
+            .setTooltip(optionTooltip("renderYourselfInPortal"))
+            .setSaveConsumer(v -> config.renderYourselfInPortal = v)
+            .build());
         client.addEntry(entryBuilder.startBooleanToggle(optionLabel("correctCrossPortalEntityRendering"), config.correctCrossPortalEntityRendering)
             .setDefaultValue(defaults.correctCrossPortalEntityRendering)
             .setTooltip(optionTooltip("correctCrossPortalEntityRendering"))
@@ -54,6 +59,13 @@ public class IPConfigGUI {
         client.addEntry(entryBuilder.startBooleanToggle(optionLabel("reducedPortalRendering"), config.reducedPortalRendering)
             .setDefaultValue(defaults.reducedPortalRendering)
             .setSaveConsumer(v -> config.reducedPortalRendering = v)
+            .build());
+        client.addEntry(entryBuilder.startIntSlider(optionLabel("livePortalDistance"),
+                config.livePortalDistance, 0, IPConfig.MAX_LIVE_PORTAL_DISTANCE)
+            .setDefaultValue(defaults.livePortalDistance)
+            .setTextGetter(IPVanillaConfigScreen::livePortalDistanceLabel)
+            .setTooltip(optionTooltip("livePortalDistance"))
+            .setSaveConsumer(v -> config.livePortalDistance = v)
             .build());
         client.addEntry(entryBuilder.startBooleanToggle(optionLabel("netherPortalOverlay"), config.netherPortalOverlay)
             .setDefaultValue(defaults.netherPortalOverlay)

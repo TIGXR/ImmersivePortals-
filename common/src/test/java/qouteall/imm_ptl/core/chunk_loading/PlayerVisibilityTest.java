@@ -22,6 +22,16 @@ class PlayerVisibilityTest {
     }
 
     @Test
+    void stalePortalsCannotOpenARemovedDestinationWhileEntityRemovalIsInFlight() throws IOException {
+        assertCalls("portal/Portal", "canTeleportEntity", "hasDestinationDimension");
+        assertCalls("portal/Portal", "tick", "clearClientCluster");
+        assertCalls("portal/Portal", "isInteractableBy", "canTeleportEntity");
+        assertCalls("collision/PortalCollisionHandler", "handleOtherSideMove", "hasDestinationDimension");
+        assertCalls("block_manipulation/BlockManipulationClient", "updateTargetedBlockThroughPortal", "getOptionalWorld");
+        assertCalls("ClientWorldLoader", "disposeDimensionDynamically", "clearTarget");
+    }
+
+    @Test
     void portalUpdatesFilterViewersBetweenTrackingPasses() throws IOException {
         assertCalls("McHelper", "sendToTrackers", "sendToTrackingPlayersFiltered");
         assertCalls("mixin/common/entity_sync/MixinTrackedEntity", "ip_resendSpawnPacketToTrackers", "broadcastToPlayer");

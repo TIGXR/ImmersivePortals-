@@ -28,6 +28,7 @@ import qouteall.imm_ptl.core.api.PortalAPI;
 import qouteall.imm_ptl.core.collision.CollisionHelper;
 import qouteall.imm_ptl.core.collision.PortalCollisionHandler;
 import qouteall.imm_ptl.core.compat.GravityChangerInterface;
+import qouteall.imm_ptl.core.compat.vivecraft.VivecraftCompat;
 import qouteall.imm_ptl.core.ducks.IEAbstractClientPlayer;
 import qouteall.imm_ptl.core.ducks.IEClientPlayNetworkHandler;
 import qouteall.imm_ptl.core.ducks.IEEntity;
@@ -115,6 +116,46 @@ public class ClientTeleportationManager {
         }
     }
     
+    public static void onServerPositionCorrection() {
+        lastPlayerEyePos = null;
+    }
+
+    /**
+     * Vanilla sends movement before the end-of-tick teleport check. The camera can
+     * still be in front while the player is already behind the portal. Sending that
+     * position lets the server collide with the backing wall and issue a correction
+     * before our teleport request. Leave the actual crossing to the camera as usual.
+     */
+    public static boolean hasPendingPortalCrossing(LocalPlayer player) {
+        if (IPGlobal.disableTeleportation || lastPlayerEyePos == null ||
+            tickTimeForTeleportation <= teleportTickTimeLimit) {
+            return false;
+        }
+        PortalCollisionHandler handler = ((IEEntity) player).ip_getPortalCollisionHandler();
+        if (handler == null || !handler.hasCollisionEntry()) {
+            return false;
+        }
+
+        Vec3 previous = player.getEyePosition(0);
+        Vec3 current = player.getEyePosition(1);
+        for (var entry : handler.portalCollisions) {
+            Portal portal = entry.portal;
+            if (portal.isRemoved() || portal.level() != player.level() ||
+                portal.animation.isRoughlyRunningAnimation()) {
+                continue;
+            }
+            if (TeleportationUtil.crossesBeforeNextPosition(
+                portal.getPortalShape(), portal.getThisSideState(),
+                portal.transformFromWorldToPortalLocal(lastPlayerEyePos),
+                portal.transformFromWorldToPortalLocal(previous),
+                portal.transformFromWorldToPortalLocal(current)
+            ) && portal.canTeleportEntity(player)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static void manageTeleportation(boolean isTicking_) {
         if (IPGlobal.disableTeleportation) {
             return;
@@ -336,6 +377,7 @@ public class ClientTeleportationManager {
         float partialTick = RenderStates.getPartialTick();
         
         Entity vehicle = player.getVehicle();
+        Vec3 oldPlayerPos = player.position();
         Vec3 oldVehiclePos = vehicle != null ? vehicle.position() : null;
         
         Vec3 thisTickEyePos = McHelper.getEyePos(player);
@@ -382,6 +424,7 @@ public class ClientTeleportationManager {
         );
         
         McHelper.adjustVehicle(player);
+        VivecraftCompat.onPortalTeleport(portal, oldPlayerPos, player.position());
         
         //because the teleportation may happen before rendering
         //but after pre render info being updated

@@ -267,46 +267,38 @@ public class PortalExtension {
     }
     
     
+    void clearClientCluster() {
+        flippedPortal = null;
+        reversePortal = null;
+        parallelPortal = null;
+    }
+
+    @Nullable
+    private static Portal findClientPartner(IEWorld world, @Nullable UUID id) {
+        if (id == null) return null;
+        Entity entity = world.portal_getEntityLookup().get(id);
+        return entity instanceof Portal p && !p.isRemoved() ? p : null;
+    }
+
     private void updateClusterStatusClient(Portal portal) {
-        if (bindCluster) {
-            if (flippedPortalId != null) {
-                // if the id is not null, find the portal
-                Entity e = ((IEWorld) portal.level()).portal_getEntityLookup().get(flippedPortalId);
-                if (e instanceof Portal p) {
-                    flippedPortal = p;
-                }
-            }
-            else {
-                flippedPortal = null;
-            }
-            
-            if (reversePortalId != null) {
-                Entity e = ((IEWorld) portal.getDestWorld()).portal_getEntityLookup().get(reversePortalId);
-                if (e instanceof Portal p) {
-                    reversePortal = p;
-                }
-            }
-            else {
-                reversePortal = null;
-            }
-            
-            if (parallelPortalId != null) {
-                Entity e = ((IEWorld) portal.getDestWorld()).portal_getEntityLookup().get(parallelPortalId);
-                if (e instanceof Portal p) {
-                    parallelPortal = p;
-                }
-            }
-            else {
-                parallelPortal = null;
-            }
+        if (!bindCluster) {
+            clearClientCluster();
+            return;
         }
-        else {
-            flippedPortal = null;
+
+        // A missing ID in the live lookup must also clear an old reference
+        // after a partner or its client level has been unloaded.
+        flippedPortal = findClientPartner((IEWorld) portal.level(), flippedPortalId);
+        if (reversePortalId == null && parallelPortalId == null) {
             reversePortal = null;
             parallelPortal = null;
+            return;
         }
+        IEWorld destination = (IEWorld) portal.getDestWorld();
+        reversePortal = findClientPartner(destination, reversePortalId);
+        parallelPortal = findClientPartner(destination, parallelPortalId);
     }
-    
+
     // works on both client and server
     public void rectifyClusterPortals(Portal portal, boolean sync) {
         

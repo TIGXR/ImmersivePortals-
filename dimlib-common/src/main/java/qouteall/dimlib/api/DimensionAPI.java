@@ -59,7 +59,7 @@ public class DimensionAPI {
      * Add a new dimension.
      * Can be used both when server is running or during {@link DimensionAPI#SERVER_DIMENSIONS_LOAD_EVENT}.
      * Note: Should not register a dimension that already exists.
-     * The added dimension's config will be saved into `level.dat`
+     * Runtime additions are saved with the world. Startup registrations must be repeated on load.
      */
     public static void addDimension(
         MinecraftServer server,
@@ -81,6 +81,11 @@ public class DimensionAPI {
         }
     }
     
+    /** True after the server has finished creating all worlds registered for this save. */
+    public static boolean areServerDimensionsReady(MinecraftServer server) {
+        return ((IMinecraftServer) server).dimlib_getIsFinishedCreatingWorlds();
+    }
+
     /**
      * Check if a dimension exists in registry.
      * This can be used when the server worlds are not yet initialized.
@@ -111,7 +116,7 @@ public class DimensionAPI {
     /**
      * Add a new dimension when the server is running.
      * Can only be used when server is running.
-     * The new dimension's config will be saved in the `level.dat` file.
+     * The new dimension is included in the saved world generation settings.
      */
     public static void addDimensionDynamically(
         MinecraftServer server,
@@ -126,7 +131,7 @@ public class DimensionAPI {
      * Remove a dimension dynamically.
      * Cannot be used during server initialization.
      * Cannot remove vanilla dimensions.
-     * The removed dimension's config will be removed from the `level.dat` file.
+     * Removes the dimension from the saved world generation settings.
      * Does not delete that dimension's world saving files.
      */
     public static void removeDimensionDynamically(ServerLevel world) {

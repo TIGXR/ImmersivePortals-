@@ -243,6 +243,7 @@ public class ImmPtlNetworking {
                 
                 portal.readPortalDataFromNbt(packet.extraData);
                 
+                if (!portal.hasDestinationDimension()) return;
                 world.addEntity(entity);
                 
                 qouteall.imm_ptl.core.ClientWorldLoader.getWorld(portal.getDestDim());

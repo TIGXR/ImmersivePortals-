@@ -1,3 +1,24 @@
+26.3.0-beta.6
+
+## Minecraft 26.3 · Fabric, NeoForge and Forge
+
+- Fixed a case where sprinting through a portal against a wall could send you straight back. Private portals still enforce access rules.
+- **Live Portal Distance** lets you choose when Nether portals reveal the other side. Open Client Config and leave it on Auto, or choose 1–16 blocks. The view fades in as you approach and back to purple as you step away. The updated tooltip explains the range.
+- Dimensions created with `/dims add_dimension` or `/dims clone_dimension` now survive normal restarts along with their portals. New dimensions start ticking immediately.
+- Turn off **Render Yourself In Portal** in Client Config to hide your own model, armor and shadow. Use `/portal toggle doRenderPlayer` to change a single face.
+- Scaled portals adjust movement and jumping. Linked portals can reuse chunk requests, and separate terrain updates keep distant views from interfering with each other.
+- Improved contact shadows, third-person targeting and interactions through portals.
+- Fixed a resource pack reload failure on Minecraft 26.3 with Fabric API 0.170.0. Packs stayed enabled after restarting with and without Iris and Sodium.
+- A headset test passed with Vivecraft 1.3.19 and SteamVR on Fabric 26.3. See the [compatibility guide](https://labs.tigxr.com/wiki/immersive-portals/mod-and-shader-compatibility/#vr-tests) for simulated checks on other builds.
+
+## Modpack and server owners
+
+Back up your world first. Replace the previous IPC JAR on clients and servers together. Use Java 25 and install Fabric API on Fabric.
+
+This update cannot recreate entrances that an older build already deleted. Avoid reapplying Dimension Stack over an existing wrapping zone. To undo a scale change, return through the inverse portal first. The reset stick can leave movement changes in place.
+
+[Upgrade notes and known issues](https://labs.tigxr.com/wiki/immersive-portals/whats-new-and-changelog/) · [Report a bug](https://github.com/TIGXR/ImmersivePortals-/issues)
+
 26.3.0-beta.5
 
 ## Modpack and server owners

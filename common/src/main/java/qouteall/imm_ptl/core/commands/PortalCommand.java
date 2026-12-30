@@ -1033,6 +1033,11 @@ public class PortalCommand {
             Portal::isCrossPortalCollisionEnabled, Portal::setCrossPortalCollisionEnabled
         );
         registerToggleCommand(
+            toggleBuilder, "doRenderPlayer",
+            Portal::getDoRenderPlayer, Portal::setDoRenderPlayer
+        );
+        // Keep the original spelling for saved command sticks and command blocks.
+        registerToggleCommand(
             toggleBuilder, "doRenderPayer",
             Portal::getDoRenderPlayer, Portal::setDoRenderPlayer
         );

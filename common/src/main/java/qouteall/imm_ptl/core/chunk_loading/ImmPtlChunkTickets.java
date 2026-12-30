@@ -5,8 +5,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongPredicate;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkLevel;
@@ -24,18 +22,16 @@ import org.slf4j.Logger;
 import qouteall.dimlib.api.DimensionAPI;
 import qouteall.imm_ptl.core.IPGlobal;
 import qouteall.imm_ptl.core.ducks.IEChunkMap;
-import qouteall.imm_ptl.core.ducks.IEDistanceManager;
 import qouteall.imm_ptl.core.ducks.IEServerChunkCache;
 import qouteall.imm_ptl.core.ducks.IEWorld;
-import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.platform_specific.IPConfig;
 import qouteall.q_misc_util.Helper;
 import qouteall.q_misc_util.my_util.RateStat;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.WeakHashMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 /**
@@ -82,6 +78,14 @@ public class ImmPtlChunkTickets {
     public static class ChunkTicketInfo {
         public int lastUpdateGeneration;
         public int distanceToSource;
+        // Zero while queued. Use the original radius for removal even if the
+        // server changes its loading settings before the chunk is unloaded.
+        int installedRadius;
+        int startTick;
+
+        boolean canReleaseSlot(CompletableFuture<?> future, int now) {
+            return future.isDone() || now - startTick >= MAX_WAITING_TICKS;
+        }
         
         public ChunkTicketInfo(int lastUpdateGeneration, int distanceToSource) {
             this.lastUpdateGeneration = lastUpdateGeneration;
@@ -94,7 +98,7 @@ public class ImmPtlChunkTickets {
     private final ArrayList<LongLinkedOpenHashSet> chunksToAddTicketByDistance = new ArrayList<>();
     
     private final LongOpenHashSet waitingForLoading = new LongOpenHashSet();
-    private final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap waitingAge = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+    private boolean hasQueuedTickets;
     private static final int MAX_WAITING_TICKS = 200;
     
     private boolean isValid = true;
@@ -119,28 +123,21 @@ public class ImmPtlChunkTickets {
             info = new ChunkTicketInfo(generation, distanceToSource);
             chunkPosToTicketInfo.put(chunkPos, info);
             getQueueByDistance(distanceToSource).add(chunkPos);
+            hasQueuedTickets = true;
         }
-        else {
-            if (generation != info.lastUpdateGeneration) {
-                info.lastUpdateGeneration = generation;
-                int oldDistanceToSource = info.distanceToSource;
+        else if (generation != info.lastUpdateGeneration || distanceToSource < info.distanceToSource) {
+            info.lastUpdateGeneration = generation;
+            // Keep an unchanged ticket's place in the queue across generation updates.
+            int previous = info.distanceToSource;
+            if (distanceToSource != previous) {
                 info.distanceToSource = distanceToSource;
-                if (getQueueByDistance(oldDistanceToSource).remove(chunkPos)) {
+                if (info.installedRadius == 0 && getQueueByDistance(previous).remove(chunkPos)) {
                     getQueueByDistance(distanceToSource).add(chunkPos);
-                }
-            }
-            else {
-                if (distanceToSource < info.distanceToSource) {
-                    int oldDistanceToSource = info.distanceToSource;
-                    info.distanceToSource = distanceToSource;
-                    if (getQueueByDistance(oldDistanceToSource).remove(chunkPos)) {
-                        getQueueByDistance(distanceToSource).add(chunkPos);
-                    }
                 }
             }
         }
     }
-    
+
     private LongLinkedOpenHashSet getQueueByDistance(int distanceToSource) {
         return Helper.arrayListComputeIfAbsent(
             chunksToAddTicketByDistance,
@@ -180,44 +177,43 @@ public class ImmPtlChunkTickets {
             return;
         }
         
+        // DistanceManager can call this many times per tick. If no one is
+        // waiting for a slot, neither the futures nor the queues need a scan.
+        if (!hasQueuedTickets || !IPConfig.getConfig().enableImmPtlChunkLoading) return;
+
         if (!world.getServer().isRunning()) {
             // important: don't add chunk ticket when server is saving
             // https://github.com/iPortalTeam/ImmersivePortalsMod/issues/1455
             return;
         }
         
-        DistanceManager distanceManager = getDistanceManager(world);
-        
-        // clear the already loaded chunks
-        waitingForLoading.removeIf((long chunkPos) -> {
-            ChunkHolder chunkHolder = getChunkHolder(world, chunkPos);
-            if (chunkHolder == null) {
-                return true;
+        int tick = world.getServer().getTickCount();
+        var iterator = waitingForLoading.iterator();
+        while (iterator.hasNext()) {
+            long chunkPos = iterator.nextLong();
+            ChunkTicketInfo info = chunkPosToTicketInfo.get(chunkPos);
+            ChunkHolder holder = getChunkHolder(world, chunkPos);
+            if (info != null && holder != null) {
+                var future = holder.getEntityTickingChunkFuture();
+                if (!info.canReleaseSlot(future, tick)) continue;
+                // Release only the throttle slot after a long wait. Keep the
+                // actual ticket until the viewer leaves. A pre-ticket failure
+                // is normal before the holder reaches entity-ticking level.
+                if (future.isDone() && !future.isCancelled() && ChunkLevel.isEntityTicking(holder.getTicketLevel())) {
+                    if (future.isCompletedExceptionally()) {
+                        LOGGER.warn("Chunk loading failed {} {}", world, ChunkPos.unpack(chunkPos), future.exceptionNow());
+                    }
+                    else {
+                        ChunkResult<LevelChunk> result = future.getNow(null);
+                        if (result != null && !result.isSuccess()) {
+                            LOGGER.warn("Chunk loading failure {} {} {}", world, ChunkPos.unpack(chunkPos), result.getError());
+                        }
+                    }
+                }
             }
-            
-            ChunkResult<LevelChunk> resultNow = chunkHolder.getEntityTickingChunkFuture()
-                .getNow(null);
-            
-            if (resultNow == null) {
-                return false;
-            }
-            
-            // A failed result is NOT an error: before DistanceManager has applied the new ticket, the future of a not yet
-            // loaded chunk is an immediate failure. Free the throttling slot either way (this is what the 1.21 code did;
-            // an earlier 26.2 port made failed chunks wait 200 ticks, which throttled chunk loading to a crawl and
-            // stalled portal generation).
-            // Only a failure of a holder that is already at entity-ticking level is a real loading failure
-            // (distinction taken from the 26.3 port by CaseBacon; the slot is freed either way).
-            if (!resultNow.isSuccess() && ChunkLevel.isEntityTicking(chunkHolder.getTicketLevel())) {
-                LOGGER.warn(
-                    "Chunk loading failure {} {} {}",
-                    world, ChunkPos.unpack(chunkPos), resultNow.getError()
-                );
-            }
-            waitingAge.remove(chunkPos);
-            return true;
-        });
-        
+            iterator.remove();
+        }
+
         // flush the pending-add-ticket queues
         for (LongLinkedOpenHashSet queue : chunksToAddTicketByDistance) {
             if (queue != null) {
@@ -227,10 +223,14 @@ public class ImmPtlChunkTickets {
                     }
                     
                     long chunkPos = queue.removeFirstLong();
-                    if (chunkPosToTicketInfo.containsKey(chunkPos)) {
-                        addTicket(world, chunkPos);
-                        
+                    ChunkTicketInfo info = chunkPosToTicketInfo.get(chunkPos);
+                    if (info != null) {
+                        int radius = getLoadingRadius();
+                        getTicketStorage(world).addTicketWithRadius(TICKET_TYPE, ChunkPos.unpack(chunkPos), radius);
+                        info.installedRadius = radius;
+                        info.startTick = tick;
                         waitingForLoading.add(chunkPos);
+                        if (enableDebugRateStat) debugRateStat.hit();
                     }
                     else {
                         LOGGER.warn("Chunk {} is not in the queue", ChunkPos.unpack(chunkPos));
@@ -238,56 +238,31 @@ public class ImmPtlChunkTickets {
                 }
             }
         }
+        hasQueuedTickets = false;
     }
-    
-    private static void addTicket(ServerLevel world, long chunkPos) {
-        if (!IPConfig.getConfig().enableImmPtlChunkLoading) {
-            return;
-        }
-        
-        ChunkPos chunkPosObj = ChunkPos.unpack(chunkPos);
-        getTicketStorage(world).addTicketWithRadius(
-            TICKET_TYPE, chunkPosObj, getLoadingRadius()
-        );
-        
-        if (enableDebugRateStat) {
-            debugRateStat.hit();
-        }
-    }
-    
+
     public void purge(
         ServerLevel world,
         LongPredicate shouldKeepLoadingFunc
     ) {
+        if (chunkPosToTicketInfo.isEmpty()) return;
         TicketStorage ticketStorage = getTicketStorage(world);
-        
         chunkPosToTicketInfo.long2ObjectEntrySet().removeIf(e -> {
             long chunkPos = e.getLongKey();
-            ChunkTicketInfo ticketInfo = e.getValue();
-            
-            boolean keepLoading = shouldKeepLoadingFunc.test(chunkPos);
-            
-            if (!keepLoading) {
-                waitingForLoading.remove(chunkPos);
-                waitingAge.remove(chunkPos);
-                
-                boolean pendingTicketAdding = getQueueByDistance(ticketInfo.distanceToSource)
-                    .remove(chunkPos);
-                
-                if (!pendingTicketAdding) {
-                    ChunkPos chunkPosObj = ChunkPos.unpack(chunkPos);
-                    ticketStorage.removeTicketWithRadius(
-                        TICKET_TYPE, chunkPosObj, getLoadingRadius()
-                    );
-                }
-                return true;
+            if (shouldKeepLoadingFunc.test(chunkPos)) return false;
+
+            ChunkTicketInfo info = e.getValue();
+            if (info.installedRadius == 0) {
+                getQueueByDistance(info.distanceToSource).remove(chunkPos);
             }
             else {
-                return false;
+                waitingForLoading.remove(chunkPos);
+                ticketStorage.removeTicketWithRadius(TICKET_TYPE, ChunkPos.unpack(chunkPos), info.installedRadius);
             }
+            return true;
         });
     }
-    
+
     public int getLoadedChunkNum() {
         return chunkPosToTicketInfo.size();
     }

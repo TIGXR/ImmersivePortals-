@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.mixin.client.render;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.framegraph.FrameGraphBuilder;
 import com.mojang.blaze3d.framegraph.FramePass;
@@ -18,10 +19,26 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import qouteall.imm_ptl.core.render.SkyRendererTargets;
 import qouteall.imm_ptl.core.render.portalview.PortalViewRenderer;
 
 @Mixin(LevelRenderer.class)
 public abstract class MixinLevelRenderer_Portal implements qouteall.imm_ptl.core.ducks.IELevelRendererPortal {
+    // Bind the sky of the renderer building this frame graph. When multiple views share
+    // a dimension, Minecraft.levelRenderer can be a different renderer for the same world.
+    @ModifyExpressionValue(
+        method = "render",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/GameRenderer;mainRenderTarget()Lcom/mojang/blaze3d/pipeline/RenderTarget;",
+            ordinal = 0
+        )
+    )
+    private RenderTarget ip_bindSkyToFrameTarget(RenderTarget target) {
+        SkyRendererTargets.sync((LevelRenderer) (Object) this, target);
+        return target;
+    }
+
     @Shadow
     @Final
     private LevelTargetBundle targets;

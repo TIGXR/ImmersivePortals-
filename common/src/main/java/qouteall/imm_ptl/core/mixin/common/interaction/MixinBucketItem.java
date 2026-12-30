@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import qouteall.imm_ptl.core.portal.PortalUtils;
 
-import java.util.ArrayList;
+import java.util.List;
 
 @Mixin(BucketItem.class)
 public class MixinBucketItem {
@@ -30,17 +30,17 @@ public class MixinBucketItem {
         Level level, Player player, ClipContext.Fluid fluid,
         @Local(argsOnly = true) LocalRef<Level> worldRef
     ) {
-        double distance = 5.0;
+        double distance = player.blockInteractionRange();
         Vec3 eyePos = player.getEyePosition();
         Vec3 viewVector = player.getViewVector(1);
         PortalUtils.PortalAwareRaytraceResult r = PortalUtils.portalAwareRayTraceFull(
             player.level(),
             eyePos,
             viewVector,
-            distance, // TODO un-hardcode in future versions
+            distance,
             player,
             ClipContext.Block.OUTLINE, fluid,
-            new ArrayList<>(),
+            List.of(),
             1
         );
         

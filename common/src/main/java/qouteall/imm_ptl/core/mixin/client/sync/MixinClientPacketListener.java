@@ -101,6 +101,13 @@ public abstract class MixinClientPacketListener implements IEClientPlayNetworkHa
             return;
         }
         
+        LocalPlayer player = Minecraft.getInstance().player;
+        assert player != null;
+        // Start a new camera path after a correction or /tp, even within the same dimension.
+        if (!player.isPassenger()) {
+            ClientTeleportationManager.onServerPositionCorrection();
+        }
+
         ResourceKey<Level> packetDim = ImmPtlNetworking.pendingPositionDimensions.remove(packet.id());
         
         if (packetDim == null) {
@@ -110,8 +117,6 @@ public abstract class MixinClientPacketListener implements IEClientPlayNetworkHa
         
         Vec3 packetPos = packet.change().position();
         
-        LocalPlayer player = Minecraft.getInstance().player;
-        assert player != null;
         Level playerWorld = player.level();
         
         if (packetDim != playerWorld.dimension()) {

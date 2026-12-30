@@ -16,7 +16,8 @@ import qouteall.q_misc_util.my_util.MyTaskList;
 
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
-import java.util.WeakHashMap;
+import java.util.List;
+import java.util.function.Supplier;
 
 // Java does not provide a program-accessible interface to tell GC pause time.
 // (There are GC logs, but not accessible from within program)
@@ -24,9 +25,10 @@ import java.util.WeakHashMap;
 public class GcMonitor {
     private static boolean memoryNotEnough = false;
     
-    private static final WeakHashMap<GarbageCollectorMXBean, Long> lastCollectCount =
-        new WeakHashMap<>();
-    
+    private static final long LONG_PAUSE_NANOS = Runtime.getRuntime().maxMemory() < 2049L * 1024 * 1024
+        ? 100_000_000L : 300_000_000L;
+    private static final CollectionSampler COLLECTIONS = new CollectionSampler(ManagementFactory::getGarbageCollectorMXBeans);
+
     private static final Logger LOGGER = LogUtils.getLogger();
     
     private static final CountDownInt MESSAGE_LIMIT = new CountDownInt(3);
@@ -48,33 +50,52 @@ public class GcMonitor {
     }
     
     private static void update() {
-        double longPauseThresholdSeconds = 0.3;
-        if (PortalDebugCommands.toMiB(Runtime.getRuntime().maxMemory()) < 2049) {
-            // if only allocated 2048 MB, be more sensitive
-            longPauseThresholdSeconds = 0.1;
+        // Keep measuring frame gaps every frame. Reading management counters
+        // only once per tick is sufficient for the two-second warning window.
+        long now = System.nanoTime();
+        if (now - lastUpdateTime > LONG_PAUSE_NANOS) {
+            lastLongPauseTime = now;
         }
-        
-        long currTime = System.nanoTime();
-        if (currTime - lastUpdateTime > Helper.secondToNano(longPauseThresholdSeconds)) {
-            lastLongPauseTime = currTime;
-        }
-        lastUpdateTime = currTime;
-        
-        for (GarbageCollectorMXBean garbageCollectorMXBean : ManagementFactory.getGarbageCollectorMXBeans()) {
-            long currCount = garbageCollectorMXBean.getCollectionCount();
-            
-            Long lastCount = lastCollectCount.get(garbageCollectorMXBean);
-            lastCollectCount.put(garbageCollectorMXBean, currCount);
-            
-            if (lastCount != null) {
-                if (lastCount != currCount) {
-                    check();
-                }
-            }
-        }
-        
+        lastUpdateTime = now;
+        if (COLLECTIONS.poll(now)) check();
     }
-    
+
+    static final class CollectionSampler {
+        private final Supplier<List<GarbageCollectorMXBean>> lookup;
+        private GarbageCollectorMXBean[] collectors;
+        private long[] counts;
+        private long lastPoll;
+
+        CollectionSampler(Supplier<List<GarbageCollectorMXBean>> lookup) {
+            this.lookup = lookup;
+        }
+
+        boolean poll(long now) {
+            if (collectors != null && now - lastPoll < 50_000_000L) return false;
+            lastPoll = now;
+            if (collectors == null) {
+                collectors = lookup.get().toArray(GarbageCollectorMXBean[]::new);
+                counts = new long[collectors.length];
+                for (int i = 0; i < collectors.length; i++) {
+                    counts[i] = collectors[i].getCollectionCount();
+                }
+                return false;
+            }
+            boolean collected = false;
+            for (int i = 0; i < collectors.length; i++) {
+                if (!collectors[i].isValid()) {
+                    collectors = null;
+                    counts = null;
+                    return collected;
+                }
+                long current = collectors[i].getCollectionCount();
+                if (counts[i] >= 0 && current > counts[i]) collected = true;
+                counts[i] = current;
+            }
+            return collected;
+        }
+    }
+
     private static void check() {
         long maxMemory = Runtime.getRuntime().maxMemory();
         long totalMemory = Runtime.getRuntime().totalMemory();

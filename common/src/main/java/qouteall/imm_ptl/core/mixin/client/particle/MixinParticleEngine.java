@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import qouteall.imm_ptl.core.ducks.IEParticleManager;
+import qouteall.imm_ptl.core.render.context_management.ParticleViewOrigins;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
 import qouteall.imm_ptl.core.render.context_management.RenderStates;
 
@@ -33,7 +34,7 @@ public class MixinParticleEngine implements IEParticleManager {
         float partialTickTime, CallbackInfo ci
     ) {
         if (PortalRendering.isRendering()) {
-            if (RenderStates.getRenderedPortalNum() > 4) {
+            if (RenderStates.getRenderedPortalNum() > ParticleViewOrigins.LIMIT) {
                 ci.cancel();
             }
         }

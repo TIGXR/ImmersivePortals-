@@ -90,7 +90,13 @@ public abstract class MixinMappedRegistry<T> implements IMappedRegistry {
         }
         else {
             toId.removeInt(value);
-            byId.set(intId, null);
+            // Vanilla iterates the whole byId list and dereferences every holder.
+            // Keep the level-stem list dense, in registration order. DimLib's
+            // network IDs are separate and are left unchanged.
+            byId.remove(intId);
+            for (int i = intId; i < byId.size(); i++) {
+                toId.put(byId.get(i).value(), i);
+            }
         }
         
         byKey.remove(eleKey);
