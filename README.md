@@ -1,24 +1,24 @@
 # Immersive Portals Continued
 
+![See-through Nether portal in Minecraft with shaders](docs/images/immersive-portals-showcase.jpg)
+
 See through portals, walk between dimensions without a loading screen, and build spaces that connect in unexpected ways.
 
-**Latest beta · Minecraft 26.4.1 · IPC 26.4.1-beta.1**
+**Latest beta · Minecraft 26.4.1 · IPC 26.4.1-beta.3**
 
 Available for Fabric, NeoForge and Forge. Use the JAR that matches both your Minecraft version and your mod loader.
 
 [CurseForge](https://www.curseforge.com/minecraft/mc-mods/ipc/files/all) · [Modrinth](https://modrinth.com/mod/ipc/versions) · [GitHub releases](https://github.com/TIGXR/ImmersivePortals-/releases) · [Wiki](https://labs.tigxr.com/wiki/immersive-portals/) · [Discord](https://discord.gg/jbpVurfmjn) · [Patreon](https://www.patreon.com/c/TIGXRLabs)
 
-![See-through Nether portal in Minecraft with shaders](docs/images/immersive-portals-showcase.jpg)
-
 ## Choose a build
 
 | Minecraft Java | IPC beta | Loaders | Source branch |
 | --- | --- | --- | --- |
-| 26.4.1 | `26.4.1-beta.1` | Fabric, NeoForge, Forge | [port-26.4.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4.1) |
-| 26.4 | `26.4.0-beta.5` | Fabric, NeoForge | [port-26.4](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4) |
-| 26.3 | `26.3.0-beta.4` | Fabric, NeoForge, Forge | [port-26.3](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.3) |
-| 26.2 | `26.2.0-beta.4` | Fabric, NeoForge, Forge | [port-26.2](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.2) |
-| 26.1, 26.1.1, 26.1.2 | `26.1.0-beta.3` | Fabric, NeoForge, Forge | [port-26.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.1) |
+| 26.4.1 | `26.4.1-beta.3` | Fabric, NeoForge, Forge | [port-26.4.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4.1) |
+| 26.4 | `26.4.0-beta.7` | Fabric, NeoForge | [port-26.4](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4) |
+| 26.3 | `26.3.0-beta.6` | Fabric, NeoForge, Forge | [port-26.3](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.3) |
+| 26.2 | `26.2.0-beta.6` | Fabric, NeoForge, Forge | [port-26.2](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.2) |
+| 26.1, 26.1.1, 26.1.2 | `26.1.0-beta.5` | Fabric, NeoForge, Forge | [port-26.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.1) |
 
 The three 26.1 releases share one JAR per loader. Minecraft 26.4 and 26.4.1 have separate builds. Forge support returns in 26.4.1.
 
@@ -38,13 +38,22 @@ All builds include DimLib. Fabric and NeoForge bundle Cloth Config. Forge uses a
 | NeoForge | `26.4.1.1-beta` |
 | Forge | `26.4.1-68.0.0` |
 
-## What changed
+## What changed on 30 December
 
-- The [Portal Wand](https://labs.tigxr.com/wiki/immersive-portals/portal-wand-and-customization/) shows the snap grid, corner markers and placement guides again. [Issue #3](https://github.com/TIGXR/ImmersivePortals-/issues/3)
-- Dedicated servers can start without loading client rendering classes. [Issue #4](https://github.com/TIGXR/ImmersivePortals-/issues/4)
-- When you cross a scaled portal in either direction, the camera follows your eye height.
-- On 26.4 and 26.4.1, the renderer prepares terrain near the exit to reduce brief flashes of sky when crossing.
-- The 26.4.1 port updates shader integration for Iris 1.12.5.
+- Fixed a case where sprinting through a portal against a wall could send you straight back. Private portals still enforce access rules.
+- **Live Portal Distance** lets you choose when Nether portals reveal the other side. Open Client Config and leave it on Auto, or choose 1–16 blocks. The view fades in as you approach and back to purple as you step away. The updated tooltip explains the range.
+- Dimensions created with `/dims add_dimension` or `/dims clone_dimension` now survive normal restarts along with their portals. New dimensions start ticking immediately.
+- Fixed a resource pack reload failure on Minecraft 26.3 with Fabric API 0.170.0. Packs stayed enabled after restarting with and without Iris and Sodium.
+- Turn off **Render Yourself In Portal** in Client Config to hide your own model, armor and shadow. Use `/portal toggle doRenderPlayer` to change a single face.
+- A headset test passed with Vivecraft 1.3.19 and SteamVR on Fabric 26.3. See the [compatibility guide](https://labs.tigxr.com/wiki/immersive-portals/mod-and-shader-compatibility/#vr-tests) for simulated checks on other builds.
+
+## Modpack and server owners
+
+Back up your world first. Replace the previous IPC JAR on clients and servers together. Use Java 25 and install Fabric API on Fabric.
+
+This update cannot recreate entrances that an older build already deleted. Avoid reapplying Dimension Stack over an existing wrapping zone. To undo a scale change, return through the inverse portal first. The reset stick can leave movement changes in place.
+
+[Read the full changelog](https://labs.tigxr.com/wiki/immersive-portals/whats-new-and-changelog/).
 
 ## Building with portals
 
