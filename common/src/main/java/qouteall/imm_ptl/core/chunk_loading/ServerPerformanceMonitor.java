@@ -8,14 +8,16 @@ import qouteall.q_misc_util.my_util.LimitedLogger;
 
 public class ServerPerformanceMonitor {
     
-    private static final int sampleNum = 20;
-    
-    private static PerformanceLevel level = PerformanceLevel.bad;
+    private static PerformanceLevel level = PerformanceLevel.good;
     
     private static final LimitedLogger limitedLogger = new LimitedLogger(50);
     
     public static void init() {
         IPPlatform.get().registerEndServerTick(ServerPerformanceMonitor::tick);
+        IPGlobal.SERVER_CLEANUP_EVENT.register(server -> {
+            level = PerformanceLevel.good;
+            lastUpdateTime = 0;
+        });
     }
     
     private static long lastUpdateTime = 0;
@@ -23,6 +25,7 @@ public class ServerPerformanceMonitor {
     private static void tick(MinecraftServer server) {
         if (!IPGlobal.enableServerPerformanceAdjustment) {
             level = PerformanceLevel.good;
+            lastUpdateTime = 0;
             return;
         }
         
@@ -32,13 +35,15 @@ public class ServerPerformanceMonitor {
         
         long currTime = System.nanoTime();
         
-        // update every 20 seconds
+        // Avoid treating world generation and the first tick as sustained load.
+        if (lastUpdateTime == 0) {
+            lastUpdateTime = currTime;
+            return;
+        }
         if (currTime - lastUpdateTime < Helper.secondToNano(20)) {
             return;
         }
-        else {
-            lastUpdateTime = currTime;
-        }
+        lastUpdateTime = currTime;
         
         PerformanceLevel newLevel = PerformanceLevel.getServerPerformanceLevel(server);
         if (newLevel != level) {

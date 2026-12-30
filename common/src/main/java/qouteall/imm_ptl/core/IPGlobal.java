@@ -64,6 +64,7 @@ public class IPGlobal {
     public static boolean cacheGlBuffer = true;
     
     public static boolean reducedPortalRendering = false;
+    public static int livePortalDistance = 0; // 0 keeps automatic view selection
     
     public static boolean useSecondaryEntityVertexConsumer = true;
     

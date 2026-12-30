@@ -17,6 +17,7 @@ import qouteall.imm_ptl.core.chunk_loading.ImmPtlChunkTracking;
 import qouteall.imm_ptl.core.ducks.IEChunkHolder;
 import qouteall.imm_ptl.core.network.PacketRedirection;
 
+import java.util.BitSet;
 import java.util.List;
 
 @Mixin(ChunkHolder.class)
@@ -25,6 +26,8 @@ public class MixinChunkHolder implements IEChunkHolder {
     @Shadow
     @Final
     private LevelHeightAccessor levelHeightAccessor;
+
+    @Shadow @Final private BitSet skyChangedLightSectionFilter;
     
     @SuppressWarnings({"unchecked", "rawtypes"})
     @ModifyVariable(
@@ -41,11 +44,8 @@ public class MixinChunkHolder implements IEChunkHolder {
         );
     }
     
-    /**
-     * Does not mixin {@link net.minecraft.server.level.ChunkMap#getPlayers(ChunkPos, boolean)}
-     * because the current chunk map tracking implementation should coexist with vanilla tracking
-     * and avoid deeply interfering with vanilla chunk tracking.
-     */
+    // ChunkMap.getPlayers only enumerates local players. Block and light packets here
+    // are dimension-tagged, so include the remote portal viewers as well.
     @Redirect(
         method = "broadcastChanges",
         at = @At(
@@ -57,7 +57,11 @@ public class MixinChunkHolder implements IEChunkHolder {
         return ImmPtlChunkTracking.getPlayersViewingChunk(
             ((Level) levelHeightAccessor).dimension(),
             chunkPos.x(), chunkPos.z(),
-            boundaryOnly
+            // A portal watcher can receive a new sky section before its neighbors
+            // are ready. Local propagation can then leave the entire column dark
+            // despite full daylight on the server. Deliver changed sky masks to
+            // all loaded viewers, retaining the vanilla boundary for block light.
+            boundaryOnly && skyChangedLightSectionFilter.isEmpty()
         );
     }
 }

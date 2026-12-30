@@ -209,7 +209,7 @@ public abstract class MixinEntity implements IEEntity, ImmPtlEntityExtension {
         Portal collidingPortal = ((IEEntity) this).ip_getCollidingPortal();
         Entity this_ = (Entity) (Object) this;
         if (collidingPortal != null) {
-            if (collidingPortal.getNormal().y > 0) {
+            if (collidingPortal.getNormal().y > 0 && collidingPortal.hasDestinationDimension()) {
                 BlockPos remoteLandingPos = BlockPos.containing(
                     collidingPortal.transformPoint(this_.position())
                 );

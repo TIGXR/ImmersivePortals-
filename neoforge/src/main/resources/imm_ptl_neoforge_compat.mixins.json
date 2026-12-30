@@ -1,0 +1,22 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "qouteall.imm_ptl.neoforge.compat.cable.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "qouteall.imm_ptl.neoforge.compat.cable.CableFacadeMixinPlugin",
+  "mixins": [
+    "MixinFacadeChunkSync",
+    "MixinFacadeUpdates"
+  ],
+  "client": [
+    "MixinClientLevel",
+    "MixinRenderSectionRegion",
+    "MixinClientFacadeManager",
+    "MixinClientFacadeLookup",
+    "MixinFacadeClientEvents",
+    "MixinSectionCompiler"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

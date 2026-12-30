@@ -48,6 +48,33 @@ class IPConfigAndVanillaScreenTest {
     }
 
     @Test
+    void livePortalDistanceDefaultsToAutoAndSurvivesReload(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("immersive_portals.json");
+        Files.writeString(file, "{\"reducedPortalRendering\":true}");
+        IPConfig config = IPConfig.loadConfig(file);
+        assertEquals(0, config.livePortalDistance);
+        assertTrue(IPVanillaConfigScreen.VISIBLE_CLIENT_OPTIONS.contains("livePortalDistance"));
+        int oldDistance = IPGlobal.livePortalDistance;
+        boolean oldReduced = IPGlobal.reducedPortalRendering;
+        try {
+            for (int blocks : new int[]{1, 2, 5, 16, 0, -1, 100}) {
+                config.livePortalDistance = blocks;
+                config.saveToPath(file);
+                config = IPConfig.loadConfig(file);
+                assertEquals(blocks, config.livePortalDistance);
+                config.onConfigChanged();
+                assertEquals(Math.clamp(blocks, 0, 16), IPGlobal.livePortalDistance);
+                assertEquals(IPGlobal.livePortalDistance, config.livePortalDistance);
+                assertTrue(IPGlobal.reducedPortalRendering);
+            }
+        }
+        finally {
+            IPGlobal.livePortalDistance = oldDistance;
+            IPGlobal.reducedPortalRendering = oldReduced;
+        }
+    }
+
+    @Test
     void jsonRoundTripPreservesAllEditedFieldsAndClampsBounds(@TempDir Path tempDir) {
         Path configFile = tempDir.resolve("immersive_portals.json");
 
@@ -98,9 +125,16 @@ class IPConfigAndVanillaScreenTest {
         boolean prevNested = IPGlobal.enableNestedShaderPortals;
         int prevLayer = IPGlobal.maxPortalLayer;
         boolean prevReduced = IPGlobal.reducedPortalRendering;
+        boolean prevSelf = IPGlobal.renderYourselfInPortal;
         try {
+            assertTrue(reloaded.renderYourselfInPortal);
+            reloaded.renderYourselfInPortal = false;
+            reloaded.saveToPath(configFile);
+            reloaded = IPConfig.loadConfig(configFile);
+            assertFalse(reloaded.renderYourselfInPortal);
             reloaded.maxPortalLayer = -3;
             reloaded.onConfigChanged();
+            assertFalse(IPGlobal.renderYourselfInPortal);
             assertEquals(0, reloaded.maxPortalLayer);
             assertEquals(0, IPGlobal.maxPortalLayer);
 
@@ -121,6 +155,7 @@ class IPConfigAndVanillaScreenTest {
             IPGlobal.enableNestedShaderPortals = prevNested;
             IPGlobal.maxPortalLayer = prevLayer;
             IPGlobal.reducedPortalRendering = prevReduced;
+            IPGlobal.renderYourselfInPortal = prevSelf;
         }
     }
 
@@ -161,7 +196,7 @@ class IPConfigAndVanillaScreenTest {
         allVisible.addAll(IPVanillaConfigScreen.VISIBLE_CLIENT_OPTIONS);
         allVisible.addAll(IPVanillaConfigScreen.VISIBLE_COMMON_OPTIONS);
         assertFalse(allVisible.contains("lagAttackProof"));
-        assertFalse(allVisible.contains("renderYourselfInPortal"));
+        assertTrue(IPVanillaConfigScreen.VISIBLE_CLIENT_OPTIONS.contains("renderYourselfInPortal"));
         assertFalse(allVisible.contains("compatibilityRenderMode"));
         assertFalse(allVisible.contains("portalsChangeGravityByDefault"));
         assertTrue(allVisible.contains("reducedPortalRendering"));

@@ -28,6 +28,9 @@ config = "imm_ptl_compat.mixins.json"
 [[mixins]]
 config = "q_misc_util.mixins.json"
 
+[[mixins]]
+config = "imm_ptl_neoforge_compat.mixins.json"
+
 [[accessTransformers]]
 file = "META-INF/accesstransformer.cfg"
 

@@ -43,6 +43,7 @@ public class RenderStates {
     private static final Logger LOGGER = LogUtils.getLogger();
     
     public static int frameIndex = 0;
+    public static final ParticleViewOrigins particleViews = new ParticleViewOrigins();
     
     public static ResourceKey<Level> originalPlayerDimension;
     public static Vec3 originalPlayerPos = Vec3.ZERO;
@@ -100,11 +101,23 @@ public class RenderStates {
      */
     public static void onFrameStart() {
         renderStartNanoTime = System.nanoTime();
+        rotatePortalHistory();
+        // Distant Horizons captures the real player's block, chunk and camera coordinates
+        // through this hook. It must run before temporary portal cameras take over.
+        if (!ClientWorldLoader.getIsWorldSwitched()) {
+            updatePreRenderInfo(partialTick);
+        }
+    }
+
+    static void rotatePortalHistory() {
+        var reusable = lastPortalRenderInfos;
         lastPortalRenderInfos = portalRenderInfos;
-        portalRenderInfos = new ArrayList<>();
+        reusable.clear();
+        portalRenderInfos = reusable;
         portalsRenderedThisFrame = 0;
+        renderedScalingPortal = false;
         renderedDimensions.clear();
-        syncOriginalPlayerState();
+        particleViews.clear();
     }
 
     private static void syncOriginalPlayerState() {

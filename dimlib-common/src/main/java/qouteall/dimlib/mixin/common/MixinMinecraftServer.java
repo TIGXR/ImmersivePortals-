@@ -58,6 +58,7 @@ public abstract class MixinMinecraftServer
     @Shadow
     protected abstract void waitUntilNextTick();
     
+    @Mutable
     @Shadow
     @Final
     private WorldGenSettings worldGenSettings;
@@ -159,6 +160,12 @@ public abstract class MixinMinecraftServer
     public WorldGenSettings dimlib_getWorldGenSettings() {
         return worldGenSettings;
     }
+
+    @Override
+    public void dimlib_setWorldGenSettings(WorldGenSettings settings) {
+        worldGenSettings = settings;
+        ((MinecraftServer) (Object) this).getDataStorage().set(WorldGenSettings.TYPE, settings);
+    }
     
     @Override
     public boolean dimlib_getCanDirectlyRegisterDimensions() {
@@ -199,10 +206,12 @@ public abstract class MixinMinecraftServer
     @Override
     public void dimlib_processTasks() {
         if (dimlib_taskList != null) {
-            for (Runnable task : dimlib_taskList) {
+            // Commands and removal listeners may enqueue more work during the drain.
+            List<Runnable> current = dimlib_taskList;
+            dimlib_taskList = null;
+            for (Runnable task : current) {
                 task.run();
             }
-            dimlib_taskList = null;
         }
     }
 }

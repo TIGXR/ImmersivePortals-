@@ -1,5 +1,6 @@
 package qouteall.imm_ptl.core.mixin.client.render;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.resource.CrossFrameResourcePool;
@@ -11,15 +12,18 @@ import net.minecraft.client.renderer.Lightmap;
 import net.minecraft.client.renderer.LightmapRenderStateExtractor;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import net.minecraft.client.renderer.fog.FogRenderer;
+import net.minecraft.world.phys.HitResult;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import qouteall.imm_ptl.core.block_manipulation.BlockManipulationClient;
 import qouteall.imm_ptl.core.ducks.IEGameRendererPortal;
 import qouteall.imm_ptl.core.render.portalview.PortalViewRenderer;
 
@@ -122,6 +126,7 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
     // (must run before the teleport check) and PRE_GAME_RENDER_EVENT.
     @Inject(method = "update", at = @At("HEAD"))
     private void ip_teleportBeforeCameraUpdate(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
+        if (qouteall.imm_ptl.core.compat.vivecraft.VivecraftCompat.isEyePass()) return;
         qouteall.imm_ptl.core.IPGlobal.PRE_TOTAL_RENDER_TASK_LIST.processTasks();
         if (minecraft.isGameLoadFinished() && minecraft.level != null && minecraft.player != null) {
             float partialTick = mainCamera.getCameraEntityPartialTicks(deltaTracker);
@@ -220,6 +225,18 @@ public abstract class MixinGameRenderer_Portal implements IEGameRendererPortal {
         return fogRenderer;
     }
     
+    @Override
+    @Invoker("shouldRenderBlockOutline")
+    public abstract boolean ip_shouldRenderBlockOutline();
+
+    @ModifyExpressionValue(
+        method = "shouldRenderBlockOutline",
+        at = @At(value = "FIELD", target = "Lnet/minecraft/client/Minecraft;hitResult:Lnet/minecraft/world/phys/HitResult;")
+    )
+    private HitResult ip_selectPortalBlock(HitResult original) {
+        return BlockManipulationClient.outlineForView(original);
+    }
+
     @Override
     public GraphicsResourceAllocator ip_getResourcePool() {
         return resourcePool;

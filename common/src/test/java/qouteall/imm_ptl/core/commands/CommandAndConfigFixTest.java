@@ -33,7 +33,7 @@ class CommandAndConfigFixTest {
     private static final String DISCORD_URL = "https://discord.gg/jbpVurfmjn";
 
     @Test
-    void ipConfigHidesDeadOptionsWhileKeepingReducedPortalRenderingVisible() throws Exception {
+    void ipConfigHidesDeadOptionsAndShowsPortalRenderingControls() throws Exception {
         Field lagAttackProof = IPConfig.class.getDeclaredField("lagAttackProof");
         Field renderYourselfInPortal = IPConfig.class.getDeclaredField("renderYourselfInPortal");
         Field reducedPortalRendering = IPConfig.class.getDeclaredField("reducedPortalRendering");
@@ -42,9 +42,9 @@ class CommandAndConfigFixTest {
             lagAttackProof.isAnnotationPresent(ConfigEntry.Gui.Excluded.class),
             "lagAttackProof should be excluded from Cloth Config GUI"
         );
-        assertTrue(
+        assertFalse(
             renderYourselfInPortal.isAnnotationPresent(ConfigEntry.Gui.Excluded.class),
-            "renderYourselfInPortal should be excluded from Cloth Config GUI"
+            "renderYourselfInPortal should be visible in Cloth Config GUI"
         );
         assertFalse(
             reducedPortalRendering.isAnnotationPresent(ConfigEntry.Gui.Excluded.class),
@@ -81,6 +81,13 @@ class CommandAndConfigFixTest {
             assertFalse(s.contains("minecraft:generic."), "Found pre-1.21.2 generic attribute ID: " + s);
             assertFalse(s.contains("minecraft:player."), "Found pre-1.21.2 player attribute ID: " + s);
         }
+    }
+
+    @Test
+    void portalPlayerToggleKeepsLegacySpelling() throws IOException {
+        Set<String> strings = collectStringConstants(readClassNode("qouteall/imm_ptl/core/commands/PortalCommand"));
+        assertTrue(strings.contains("doRenderPlayer"));
+        assertTrue(strings.contains("doRenderPayer"));
     }
 
     @Test

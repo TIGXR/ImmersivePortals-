@@ -85,13 +85,13 @@ public final class VoxyCompat {
 
     public static boolean shouldSuppressVoxyRender() {
         ensureHooksRegistered();
-        return PortalViewRenderer.isRenderingViews() || PortalRendering.isRendering();
+        return PortalViewRenderer.isRenderingViews() || PortalRendering.isRendering()
+            || ClientWorldLoader.getIsWorldSwitched();
     }
 
     public static boolean shouldSuppressVoxyPipelineBuild() {
-        return creatingIrisViewPipeline
-            || PortalViewRenderer.isRenderingViews()
-            || PortalRendering.isRendering();
+        return creatingIrisViewPipeline || PortalViewRenderer.isRenderingViews()
+            || PortalRendering.isRendering() || ClientWorldLoader.getIsWorldSwitched();
     }
 
     /**
@@ -667,7 +667,7 @@ public final class VoxyCompat {
         }
     }
 
-    private static void clearCapturedIrisViewport() {
+    private static void resolveIrisViewportFields() {
         if (!voxyIrisFieldsResolved) {
             voxyIrisFieldsResolved = true;
             try {
@@ -681,6 +681,53 @@ public final class VoxyCompat {
                 irisUsedViewportField = null;
             }
         }
+    }
+
+    // Iris captures this data in static fields. A nested or distant camera must neither
+    // consume the main pass's capture nor leave its own camera in those fields on return.
+    public static @Nullable Runnable preserveMainViewport() {
+        if (!hooksRegistered.get()) {
+            return null;
+        }
+        resolveIrisViewportFields();
+        if (irisCapturedViewportField == null || irisUsedViewportField == null) {
+            return null;
+        }
+        return preserveViewport(
+            irisCapturedViewportField, irisUsedViewportField, () -> IrisInterface.invoker.getPipelineGeneration()
+        );
+    }
+
+    static @Nullable Runnable preserveViewport(
+        Field viewport, Field usedFlag, java.util.function.IntSupplier pipelineGeneration
+    ) {
+        try {
+            Object capture = viewport.get(null);
+            boolean used = usedFlag.getBoolean(null);
+            int generation = pipelineGeneration.getAsInt();
+            if (capture != null || used) {
+                viewport.set(null, null);
+                usedFlag.setBoolean(null, false);
+            }
+            return () -> {
+                try {
+                    boolean samePipeline = generation == pipelineGeneration.getAsInt();
+                    viewport.set(null, samePipeline ? capture : null);
+                    usedFlag.setBoolean(null, samePipeline && used);
+                }
+                catch (ReflectiveOperationException | RuntimeException ex) {
+                    LOGGER.debug("Failed to restore the Voxy main viewport", ex);
+                }
+            };
+        }
+        catch (ReflectiveOperationException | RuntimeException ex) {
+            LOGGER.debug("Failed to read the Voxy main viewport", ex);
+            return null;
+        }
+    }
+
+    private static void clearCapturedIrisViewport() {
+        resolveIrisViewportFields();
         try {
             if (irisCapturedViewportField != null) {
                 irisCapturedViewportField.set(null, null);

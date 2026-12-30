@@ -109,7 +109,7 @@ public class BlockManipulationServer {
         List<Portal> globalPortals = GlobalPortalStorage.getGlobalPortals(world);
         
         Portal portal = globalPortals.stream().filter(p ->
-            p.getNormal().dot(sideVec) < -0.9
+            p.hasDestinationDimension() && p.getNormal().dot(sideVec) < -0.9
                 && p.getPortalShape().isBoxInPortalProjection(
                 p.getThisSideState(),
                 new AABB(hitPos)

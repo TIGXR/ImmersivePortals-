@@ -23,6 +23,8 @@ public interface IMinecraftServer {
     boolean dimlib_pollTask();
     
     WorldGenSettings dimlib_getWorldGenSettings();
+
+    void dimlib_setWorldGenSettings(WorldGenSettings settings);
     
     boolean dimlib_getCanDirectlyRegisterDimensions();
     

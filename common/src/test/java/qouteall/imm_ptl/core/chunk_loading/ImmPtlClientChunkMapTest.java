@@ -2,15 +2,14 @@ package qouteall.imm_ptl.core.chunk_loading;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.SectionPos;
-import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.Test;
 
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -30,113 +29,42 @@ class ImmPtlClientChunkMapTest {
     }
 
     @Test
-    void doubleBufferingPreservesSnapshotAcrossFlipAndClearsRecycledBuffer() {
-        ImmPtlClientChunkMap.UpdateTrackingBuffers buffers = new ImmPtlClientChunkMap.UpdateTrackingBuffers();
-        long c1 = ImmPtlClientChunkMap.UpdateTrackingBuffers.packChunkPos(3, -5);
-        long c2 = ImmPtlClientChunkMap.UpdateTrackingBuffers.packChunkPos(10, 12);
-        long secEmpty = SectionPos.asLong(3, 0, -5);
-        long secSolid = SectionPos.asLong(3, 1, -5);
-
-        buffers.onChunkAdded(3, -5, 0, new boolean[]{true, false});
-
-        // Capture buffer 0 references just like LevelExtractor.extract() does before flipping.
-        LongOpenHashSet snapAddedChunks = buffers.addedLoadedChunks();
-        LongOpenHashSet snapRemovedChunks = buffers.removedLoadedChunks();
-        LongOpenHashSet snapAddedEmpty = buffers.addedEmptySections();
-        LongOpenHashSet snapRemovedEmpty = buffers.removedEmptySections();
-
-        assertTrue(snapAddedChunks.contains(c1));
-        assertTrue(snapRemovedChunks.isEmpty());
-        assertTrue(snapAddedEmpty.contains(secEmpty));
-        assertFalse(snapAddedEmpty.contains(secSolid));
-        assertTrue(snapRemovedEmpty.isEmpty());
-
-        buffers.flip();
-
-        // New active buffer (buffer 1) starts empty while buffer 0 snapshot remains intact for render thread.
-        assertNotSame(snapAddedChunks, buffers.addedLoadedChunks());
-        assertTrue(buffers.addedLoadedChunks().isEmpty());
-        assertTrue(buffers.addedEmptySections().isEmpty());
-        assertTrue(snapAddedChunks.contains(c1));
-        assertTrue(snapAddedEmpty.contains(secEmpty));
-
-        // Mutating buffer 1 does not disturb buffer 0's snapshot.
-        buffers.onChunkAdded(10, 12, -4, new boolean[]{false, true});
-        assertTrue(buffers.addedLoadedChunks().contains(c2));
-        assertFalse(snapAddedChunks.contains(c2));
-
-        // Second flip recycles buffer 0 and clears its stale entries.
-        buffers.flip();
-        assertSame(snapAddedChunks, buffers.addedLoadedChunks());
-        assertTrue(buffers.addedLoadedChunks().isEmpty());
-        assertTrue(buffers.addedEmptySections().isEmpty());
-        assertTrue(buffers.removedLoadedChunks().isEmpty());
-        assertTrue(buffers.removedEmptySections().isEmpty());
+    void wakesTheGraphExactlyOnceWhenAnEmptySectionBecomesSolid() {
+        List<Long> dirty = new ArrayList<>();
+        var sections = new ImmPtlClientChunkMap.EmptySections(dirty::add);
+        sections.update(2, -4, 7, false);
+        sections.update(2, -4, 7, true);
+        sections.update(2, -4, 7, true);
+        assertTrue(dirty.isEmpty());
+        assertTrue(sections.loaded.contains(SectionPos.asLong(2, -4, 7)));
+        sections.update(2, -4, 7, false);
+        sections.update(2, -4, 7, false);
+        assertEquals(List.of(SectionPos.asLong(2, -4, 7)), dirty);
+        assertTrue(sections.loaded.isEmpty());
     }
 
     @Test
-    void refreshEmptySectionsAndSectionEmptinessChangedMatchVanillaSemantics() {
-        ImmPtlClientChunkMap.UpdateTrackingBuffers buffers = new ImmPtlClientChunkMap.UpdateTrackingBuffers();
-        long s0 = SectionPos.asLong(2, -4, 7);
-        long s1 = SectionPos.asLong(2, -3, 7);
-        long s2 = SectionPos.asLong(2, -2, 7);
-
-        buffers.refreshEmptySections(2, 7, -4, new boolean[]{true, false, true});
-
-        assertTrue(buffers.addedLoadedChunks().isEmpty());
-        assertTrue(buffers.removedLoadedChunks().isEmpty());
-        assertTrue(buffers.addedEmptySections().contains(s0));
-        assertTrue(buffers.removedEmptySections().contains(s1));
-        assertTrue(buffers.addedEmptySections().contains(s2));
-
-        // Toggle section s0 from empty -> non-empty and s1 from non-empty -> empty in the same frame.
-        buffers.onSectionEmptinessChanged(2, -4, 7, false);
-        buffers.onSectionEmptinessChanged(2, -3, 7, true);
-
-        assertFalse(buffers.addedEmptySections().contains(s0));
-        assertTrue(buffers.removedEmptySections().contains(s0));
-        assertTrue(buffers.addedEmptySections().contains(s1));
-        assertFalse(buffers.removedEmptySections().contains(s1));
+    void droppingAndReloadingOnlyAffectsTheTargetChunk() {
+        var sections = new ImmPtlClientChunkMap.EmptySections(id -> fail("Unexpected wake " + id));
+        sections.update(-2, -4, 7, true);
+        sections.update(-2, 19, 7, true);
+        sections.update(-2, 19, 8, true);
+        sections.drop(-2, 7, -4, 24);
+        sections.update(-2, -4, 7, false);
+        sections.update(-2, 0, 7, true);
+        assertEquals(2, sections.loaded.size());
+        assertTrue(sections.loaded.contains(SectionPos.asLong(-2, 19, 8)));
+        assertTrue(sections.loaded.contains(SectionPos.asLong(-2, 0, 7)));
     }
 
     @Test
-    void sameFrameDropAndReloadConvergesCorrectlyUnderSectionOcclusionGraphApplyOrder() {
-        ImmPtlClientChunkMap.UpdateTrackingBuffers buffers = new ImmPtlClientChunkMap.UpdateTrackingBuffers();
-        long chunkLong = ImmPtlClientChunkMap.UpdateTrackingBuffers.packChunkPos(-2, 4);
-        long sec0 = SectionPos.asLong(-2, 0, 4);
-        long sec1 = SectionPos.asLong(-2, 1, 4);
-
-        // Simulate SectionOcclusionGraph's persistent sets starting with chunk loaded & sec0 empty.
-        LongOpenHashSet graphLoadedChunks = new LongOpenHashSet();
-        LongOpenHashSet graphEmptySections = new LongOpenHashSet();
-        graphLoadedChunks.add(chunkLong);
-        graphEmptySections.add(sec0);
-
-        // Drop then immediately reload the same chunk within one frame, now with sec0 solid and sec1 empty.
-        buffers.onChunkRemoved(-2, 4, 0, 2);
-        buffers.onChunkAdded(-2, 4, 0, new boolean[]{false, true});
-
-        // Apply in SectionOcclusionGraph.updateLoadedChunks / updateEmptySections exact order (addAll then removeAll).
-        graphLoadedChunks.addAll(buffers.addedLoadedChunks());
-        graphLoadedChunks.removeAll(buffers.removedLoadedChunks());
-        graphEmptySections.addAll(buffers.addedEmptySections());
-        graphEmptySections.removeAll(buffers.removedEmptySections());
-
-        assertTrue(graphLoadedChunks.contains(chunkLong), "Reloaded chunk must remain in SectionOcclusionGraph.loadedChunks");
-        assertFalse(graphEmptySections.contains(sec0), "Previously empty section that became solid must be removed from emptySections");
-        assertTrue(graphEmptySections.contains(sec1), "Newly empty section must be present in emptySections");
-
-        // Now flip and unload cleanly.
-        buffers.flip();
-        buffers.onChunkRemoved(-2, 4, 0, 2);
-
-        graphLoadedChunks.addAll(buffers.addedLoadedChunks());
-        graphLoadedChunks.removeAll(buffers.removedLoadedChunks());
-        graphEmptySections.addAll(buffers.addedEmptySections());
-        graphEmptySections.removeAll(buffers.removedEmptySections());
-
-        assertFalse(graphLoadedChunks.contains(chunkLong));
-        assertTrue(graphEmptySections.isEmpty());
+    void visitingAndUnloadingDistantChunksLeavesNoPendingHistory() {
+        var sections = new ImmPtlClientChunkMap.EmptySections(id -> fail("Unexpected wake " + id));
+        for (int x = -2048; x < 2048; x++) {
+            for (int y = -4; y < 20; y++) sections.update(x, y, -x, true);
+            sections.drop(x, -x, -4, 24);
+        }
+        assertTrue(sections.loaded.isEmpty());
     }
 
     @Test

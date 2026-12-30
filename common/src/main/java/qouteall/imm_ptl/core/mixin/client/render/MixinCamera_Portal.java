@@ -134,15 +134,17 @@ public abstract class MixinCamera_Portal implements IEPortalCamera, IECamera {
         saved.rotation.set(rotation);
         saved.frustum = cullFrustum;
         saved.probe = attributeProbe;
-        ip_overrideStack.push(saved);
 
         Matrix4f activeViewRotation = viewRotationMatrix != null
             ? new Matrix4f(viewRotationMatrix)
             : new Matrix4f().rotation(new Quaternionf(newRotation).conjugate());
-        ip_overrideViewRotationStack.push(activeViewRotation);
 
         EnvironmentAttributeProbe newProbe = new EnvironmentAttributeProbe();
+        // A modded environment attribute can throw. Do not publish half an override
+        // or leave a stale eye rotation on the stack if sampling fails.
         newProbe.tick(newLevel, pos);
+        ip_overrideStack.push(saved);
+        ip_overrideViewRotationStack.push(activeViewRotation);
         attributeProbe = newProbe;
 
         level = newLevel;

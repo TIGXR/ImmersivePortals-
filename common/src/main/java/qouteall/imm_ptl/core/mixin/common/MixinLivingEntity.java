@@ -5,9 +5,21 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import qouteall.imm_ptl.core.ScaleUtils;
 
 @Mixin(LivingEntity.class)
 public class MixinLivingEntity {
+
+    @Inject(
+        method = "readAdditionalSaveData(Lnet/minecraft/world/level/storage/ValueInput;)V",
+        at = @At("RETURN")
+    )
+    private void ip_restoreScaledMotion(CallbackInfo ci) {
+        LivingEntity entity = (LivingEntity) (Object) this;
+        if (!entity.level().isClientSide()) {
+            ScaleUtils.restoreScaledMotion(entity.getAttributes());
+        }
+    }
     
     @Inject(method = "Lnet/minecraft/world/entity/LivingEntity;tick()V", at = @At("RETURN"))
     private void onTickEnded(CallbackInfo ci) {

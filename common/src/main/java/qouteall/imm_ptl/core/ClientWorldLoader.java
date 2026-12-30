@@ -6,6 +6,7 @@ import qouteall.dimlib.api.event.DimLibEvent;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
@@ -28,6 +29,8 @@ import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import qouteall.dimlib.api.DimensionAPI;
+import qouteall.imm_ptl.core.block_manipulation.BlockManipulationClient;
+import qouteall.imm_ptl.core.chunk_loading.ImmPtlClientChunkMap;
 import qouteall.imm_ptl.core.ducks.IECamera;
 import qouteall.imm_ptl.core.ducks.IEClientPlayNetworkHandler;
 import qouteall.imm_ptl.core.ducks.IEClientWorld;
@@ -40,6 +43,7 @@ import qouteall.imm_ptl.core.mixin.client.accessor.IEClientLevel_Accessor;
 import qouteall.imm_ptl.core.portal.Portal;
 import qouteall.imm_ptl.core.render.context_management.DimensionRenderHelper;
 import qouteall.imm_ptl.core.render.context_management.PortalRendering;
+import qouteall.imm_ptl.core.render.context_management.RenderStates;
 import qouteall.q_misc_util.Helper;
 import qouteall.q_misc_util.my_util.CountDownInt;
 
@@ -51,7 +55,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 @SuppressWarnings("resource")
 public class ClientWorldLoader {
@@ -120,14 +123,15 @@ public class ClientWorldLoader {
     
     public static void tick() {
         Minecraft mc = client();
-        if (IPCGlobal.isClientRemoteTickingEnabled) {
+        if (IPCGlobal.isClientRemoteTickingEnabled && !isClientRemoteTicking
+            && CLIENT_WORLD_MAP.size() > 1 && mc.level != null && mc.player != null && mc.getConnection() != null) {
             isClientRemoteTicking = true;
-            CLIENT_WORLD_MAP.values().forEach(world -> {
-                if (mc.level != world) {
-                    tickRemoteWorld(world);
-                }
-            });
-            isClientRemoteTicking = false;
+            try {
+                tickRemoteWorlds(mc, mc.level, mc.player.position());
+            }
+            finally {
+                isClientRemoteTicking = false;
+            }
         }
 
         for (DimensionRenderHelper helper : RENDER_HELPER_MAP.values()) {
@@ -143,32 +147,44 @@ public class ClientWorldLoader {
         RENDER_HELPER_MAP.clear();
     }
     
-    private static void tickRemoteWorld(ClientLevel newWorld) {
+    private static void tickRemoteWorlds(Minecraft mc, ClientLevel main, Vec3 playerPos) {
+        // Find all particle origins before changing the active dimension. An invisible portal
+        // must not move ambient effects away from a visible view into the same level.
+        RemotePortalSelection<ResourceKey<Level>, Portal> nearest = new RemotePortalSelection<>();
+        IPMcHelper.foreachNearbyPortals(main, playerPos, 32, portal -> {
+            ResourceKey<Level> dest = portal.getDestDim();
+            if (dest != main.dimension() && CLIENT_WORLD_MAP.containsKey(dest)
+                && !portal.isRemoved() && portal.isVisible() && portal.isPortalValid()) {
+                nearest.offer(dest, portal, portal.getDistanceToNearestPointInPortal(playerPos));
+            }
+        });
+
+        // Entity and mod callbacks can create or unload another client level mid-tick.
+        for (ClientLevel world : CLIENT_WORLD_MAP.values().toArray(ClientLevel[]::new)) {
+            if (mc.level != main || mc.player == null || mc.getConnection() == null) {
+                break;
+            }
+            if (world != main && CLIENT_WORLD_MAP.get(world.dimension()) == world) {
+                tickRemoteWorld(world, nearest.get(world.dimension()), playerPos);
+            }
+        }
+    }
+
+    private static void tickRemoteWorld(ClientLevel newWorld, @Nullable Portal portal, Vec3 playerPos) {
         Minecraft mc = client();
-        // nearest portal first: ambient particles are spawned around the virtual camera of the nearest portal
-        // (range 32: vanilla spawns ambient particles up to 32 blocks from the camera)
-        Vec3 playerPos = mc.player.position();
-        List<Portal> nearbyPortals = CHelper.getClientNearbyPortals(32)
-            .sorted(java.util.Comparator.comparingDouble(p -> p.getDistanceToNearestPointInPortal(playerPos)))
-            .collect(Collectors.toList());
-        
         withSwitchedWorld(newWorld, () -> {
             try {
-                remoteParticleCenter = nearbyPortals.stream()
-                    .filter(portal -> portal.getDestDim() == newWorld.dimension())
-                    .findFirst()
-                    .map(portal -> portal.transformPoint(mc.player.position()))
-                    .orElse(null);
+                remoteParticleCenter = portal == null ? null : portal.transformPoint(playerPos);
                 newWorld.tickEntities();
                 newWorld.tickBlockEntities();
                 newWorld.tick(() -> true);
                 
                 if (!mc.isPaused()) {
-                    tickRemoteWorldRandomTicksClient(newWorld, nearbyPortals);
-                }
-                
-                // Minecraft.particleEngine is this dimension's engine while the world is switched
-                if (!mc.isPaused()) {
+                    if (remoteParticleCenter != null && newWorld.getGameTime() % 2 == 0) {
+                        // BlockPos floors negative coordinates, matching the actual camera block.
+                        BlockPos center = BlockPos.containing(remoteParticleCenter);
+                        newWorld.animateTick(center.getX(), center.getY(), center.getZ());
+                    }
                     mc.particleEngine.tick();
                 }
                 newWorld.pollLightUpdates();
@@ -190,27 +206,9 @@ public class ClientWorldLoader {
         });
     }
     
-    // show nether particles through portal
-    // TODO optimize it in future version?
-    private static void tickRemoteWorldRandomTicksClient(
-        ClientLevel newWorld, List<Portal> nearbyPortals
-    ) {
-        Minecraft mc = client();
-        // ambient particles (torches, lava, portals, ...) of the destination seen through the nearest portal
-        nearbyPortals.stream().filter(
-            portal -> portal.getDestDim() == newWorld.dimension()
-        ).findFirst().ifPresent(portal -> {
-            assert mc.player != null;
-            Vec3 center = portal.transformPoint(mc.player.position());
-
-            if (newWorld.getGameTime() % 2 == 0) {
-                // it costs some CPU time
-                newWorld.animateTick((int) center.x, (int) center.y, (int) center.z);
-            }
-        });
-    }
-    
     public static void cleanUp() {
+        BlockManipulationClient.clearTarget();
+        RenderStates.particleViews.clear();
         Minecraft mc = client();
         LevelRenderer mainRenderer = mc != null ? mc.levelRenderer : null;
         disposeSecondaryWorldRenderers(
@@ -361,6 +359,19 @@ public class ClientWorldLoader {
         );
         Validate.isTrue(mc.isSameThread(), "not on client thread");
         
+        if (BlockManipulationClient.remotePointedDim == dimension) {
+            BlockManipulationClient.clearTarget();
+        }
+
+        // An occupant may have just been evacuated. Drain any chunks still
+        // present through the normal unload path while the renderer is alive.
+        ClientLevel clientWorld = CLIENT_WORLD_MAP.get(dimension);
+        if (clientWorld.getChunkSource() instanceof ImmPtlClientChunkMap chunks && chunks.getLoadedChunksCount() > 0) {
+            for (var chunk : chunks.getCopiedChunkList()) {
+                chunks.drop(chunk.getPos());
+            }
+        }
+
         LevelRenderer worldRenderer = WORLD_RENDERER_MAP.get(dimension);
         disposeWorldRenderer(worldRenderer);
         net.minecraft.client.particle.ParticleEngine particles = PARTICLE_ENGINE_MAP.remove(dimension);
@@ -379,7 +390,6 @@ public class ClientWorldLoader {
         
         Validate.isTrue(mc.levelRenderer != worldRenderer);
         
-        ClientLevel clientWorld = CLIENT_WORLD_MAP.get(dimension);
         ((IEClientWorld) clientWorld).ip_resetWorldRendererRef();
         CLIENT_WORLD_MAP.remove(dimension);
         
@@ -398,8 +408,8 @@ public class ClientWorldLoader {
             LOGGER.error("The entities of that dimension was not cleared before removal");
         }
         
-        mc.gameRenderer.resetData();
-        
+        // This was a secondary level. Resetting the active GameRenderer would
+        // also clear the main camera's level before its next partial-tick query.
         CLIENT_DIMENSION_DYNAMIC_REMOVE_EVENT.invoker().accept(dimension);
     }
     
@@ -659,6 +669,11 @@ public class ClientWorldLoader {
         return newWorld;
     }
 
+    public static boolean hasDimension(ResourceKey<Level> dimension) {
+        var player = client().player;
+        return player != null && dimension != null && player.connection.levels().contains(dimension);
+    }
+
     public static Set<ResourceKey<Level>> getServerDimensions() {
         Minecraft mc = client();
         assert mc.player != null;
@@ -687,7 +702,7 @@ public class ClientWorldLoader {
         Validate.isTrue(mc.player != null, "player is null");
         
         ClientPacketListener networkHandler = mc.getConnection();
-        assert networkHandler != null;
+        Validate.notNull(networkHandler, "client connection is missing");
         
         ClientLevel originalWorld = mc.level;
         LevelRenderer originalWorldRenderer = mc.levelRenderer;
@@ -698,12 +713,11 @@ public class ClientWorldLoader {
         
         Validate.notNull(newWorldRenderer, "new world renderer is null");
         
-        mc.level = newWorld;
-        ((IEMinecraftClient) mc).ip_setWorldRenderer(newWorldRenderer);
-        ((IEClientPlayNetworkHandler) networkHandler).ip_setWorld(newWorld);
         isWorldSwitched = true;
-        
         try {
+            mc.level = newWorld;
+            ((IEMinecraftClient) mc).ip_setWorldRenderer(newWorldRenderer);
+            ((IEClientPlayNetworkHandler) networkHandler).ip_setWorld(newWorld);
             return supplier.get();
         }
         finally {
@@ -715,9 +729,17 @@ public class ClientWorldLoader {
             }
             
             mc.level = originalWorld;
-            ((IEMinecraftClient) mc).ip_setWorldRenderer(originalWorldRenderer);
-            ((IEClientPlayNetworkHandler) networkHandler).ip_setWorld(originalNetHandlerWorld);
-            isWorldSwitched = originalIsWorldSwitched;
+            try {
+                ((IEMinecraftClient) mc).ip_setWorldRenderer(originalWorldRenderer);
+            }
+            finally {
+                try {
+                    ((IEClientPlayNetworkHandler) networkHandler).ip_setWorld(originalNetHandlerWorld);
+                }
+                finally {
+                    isWorldSwitched = originalIsWorldSwitched;
+                }
+            }
         }
     }
     

@@ -246,6 +246,7 @@ public class ImmPtlNetworking {
                 
                 portal.readPortalDataFromNbt(packet.extraData);
                 
+                if (!portal.hasDestinationDimension()) return;
                 world.addEntity(entity);
                 
                 ClientWorldLoader.getWorld(portal.getDestDim());

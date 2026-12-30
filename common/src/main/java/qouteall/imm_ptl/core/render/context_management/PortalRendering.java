@@ -1,44 +1,42 @@
 package qouteall.imm_ptl.core.render.context_management;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.core.BlockPos;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import qouteall.imm_ptl.core.CHelper;
 import qouteall.imm_ptl.core.IPGlobal;
+import qouteall.imm_ptl.core.block_manipulation.BlockManipulationClient;
 import qouteall.imm_ptl.core.portal.Mirror;
 import qouteall.imm_ptl.core.portal.Portal;
+import qouteall.imm_ptl.core.portal.PortalLike;
 import qouteall.imm_ptl.core.portal.shape.BoxPortalShape;
 import qouteall.imm_ptl.core.render.VisibleSectionDiscovery;
 import qouteall.imm_ptl.core.render.renderer.PortalRenderer;
 import qouteall.q_misc_util.my_util.Plane;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Stack;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 public class PortalRendering {
-    private static final Stack<Portal> portalLayers = new Stack<>();
+    private static final List<Portal> portalLayers = new ArrayList<>();
     private static boolean isRenderingCache = false;
+    private static boolean hideLocalPlayer;
     private static boolean isRenderingOddNumberOfMirrorsCache = false;
     
     public static void pushPortalLayer(Portal portal) {
-        portalLayers.push(portal);
+        portalLayers.add(portal);
         updateCache();
     }
     
     public static void popPortalLayer() {
-        portalLayers.pop();
+        portalLayers.removeLast();
         updateCache();
     }
     
     private static void updateCache() {
         isRenderingCache = getPortalLayer() != 0;
+        hideLocalPlayer = shouldHideLocalPlayer(IPGlobal.renderYourselfInPortal, portalLayers);
         
         int mirrorNum = 0;
         for (Portal portal : portalLayers) {
@@ -60,6 +58,20 @@ public class PortalRendering {
         return isRenderingCache;
     }
     
+    public static boolean shouldHideLocalPlayer() {
+        return hideLocalPlayer;
+    }
+
+    // An inner portal cannot undo an outer portal's restriction. Recompute on pop as well as push.
+    static boolean shouldHideLocalPlayer(boolean enabled, List<? extends PortalLike> layers) {
+        if (layers.isEmpty()) return false;
+        if (!enabled) return true;
+        for (PortalLike layer : layers) {
+            if (!layer.getDoRenderPlayer()) return true;
+        }
+        return false;
+    }
+
     public static boolean isRenderingOddNumberOfMirrors() {
         return isRenderingOddNumberOfMirrorsCache;
     }
@@ -76,26 +88,29 @@ public class PortalRendering {
      * Must use after checking {@link #isRendering()}
      */
     public static @NotNull Portal getRenderingPortal() {
-        return portalLayers.peek();
+        return portalLayers.getLast();
     }
     
     public static void onBeginPortalWorldRendering() {
-        List<WeakReference<Portal>> currRenderInfo = portalLayers.stream().map(
-            (Function<Portal, WeakReference<Portal>>) WeakReference::new
-        ).collect(Collectors.toList());
-        RenderStates.portalRenderInfos.add(currRenderInfo);
-        RenderStates.portalsRenderedThisFrame++;
-        
-        if (portalLayers.stream().anyMatch(Portal::hasScaling)) {
-            RenderStates.renderedScalingPortal = true;
+        // The debug command needs a stable snapshot, even as nested views pop off the stack.
+        int depth = portalLayers.size();
+        List<WeakReference<Portal>> snapshot = new ArrayList<>(depth);
+        for (int i = 0; i < depth; i++) {
+            Portal layer = portalLayers.get(i);
+            snapshot.add(new WeakReference<>(layer));
+            if (!RenderStates.renderedScalingPortal && layer.hasScaling()) {
+                RenderStates.renderedScalingPortal = true;
+            }
         }
-        
+        RenderStates.portalRenderInfos.add(snapshot);
+        RenderStates.portalsRenderedThisFrame++;
+
         CHelper.checkGlError();
     }
     
     public static void onEndPortalWorldRendering() {
         RenderStates.renderedDimensions.add(
-            portalLayers.peek().getDestDim()
+            portalLayers.getLast().getDestDim()
         );
     }
     
@@ -140,34 +155,10 @@ public class PortalRendering {
         return false;
     }
     
-    // disable rendering hit result in mirror
-    // because currently the block frame is not being culled
-    // when pointing on the glass block or a mirror, it will wrongly render the block frame
     public static boolean shouldRenderHitResult() {
-        if (isRendering()) {
-            HitResult hitResult = Minecraft.getInstance().hitResult;
-            if (hitResult == null) {
-                return false;
-            }
-            
-            Portal renderingPortal = getRenderingPortal();
-            if (renderingPortal instanceof Mirror) {
-                return false;
-            }
-            
-            if ((hitResult instanceof BlockHitResult blockHitResult) && hitResult.getType() == HitResult.Type.BLOCK) {
-                BlockPos blockPos = blockHitResult.getBlockPos();
-                Plane innerClipping = renderingPortal.getInnerClipping();
-                if (innerClipping != null) {
-                    boolean roughlyInside = innerClipping.move(-0.1)
-                        .isPointOnPositiveSide(Vec3.atCenterOf(blockPos));
-                    return roughlyInside;
-                }
-            }
-        }
-        return true;
+        return !isRendering() || BlockManipulationClient.outlineForView(null) != null;
     }
-    
+
     public static @Nullable Plane getActiveClippingPlane() {
         
         Portal renderingPortal = getRenderingPortal();

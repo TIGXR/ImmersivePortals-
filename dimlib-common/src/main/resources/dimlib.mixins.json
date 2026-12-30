@@ -4,6 +4,7 @@
   "package": "qouteall.dimlib.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "common.IHolderReference",
     "common.MixinMappedRegistry",
     "common.MixinMinecraftServer",
     "common.MixinPlayerList",

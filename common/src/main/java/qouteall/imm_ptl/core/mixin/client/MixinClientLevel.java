@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core.mixin.client;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -30,6 +32,7 @@ import qouteall.imm_ptl.core.chunk_loading.ImmPtlClientChunkMap;
 import qouteall.imm_ptl.core.ducks.IEClientWorld;
 import qouteall.imm_ptl.core.ducks.IEEntity;
 import qouteall.imm_ptl.core.portal.Portal;
+import qouteall.imm_ptl.core.render.context_management.RenderStates;
 import qouteall.q_misc_util.my_util.LimitedLogger;
 
 import java.util.List;
@@ -184,7 +187,22 @@ public abstract class MixinClientLevel implements IEClientWorld {
         tickRateManager = cond;
     }
 
-    // vanilla culls particles by distance to the main camera, which is in another dimension's coordinates
+    // A packet or entity can emit effects outside the remote world's tick, or
+    // across a long same-world link. Keep vanilla's particle quality checks.
+    @ModifyExpressionValue(
+        method = "doAddParticle",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/Vec3;distanceToSqr(DDD)D")
+    )
+    private double ip_includePortalCameras(
+        double distance,
+        @Local(argsOnly = true, ordinal = 0) double x,
+        @Local(argsOnly = true, ordinal = 1) double y,
+        @Local(argsOnly = true, ordinal = 2) double z
+    ) {
+        return RenderStates.particleViews.distanceSquared(((ClientLevel) (Object) this).dimension(), x, y, z, distance);
+    }
+
+    // Use the remote tick's camera even before its first rendered frame.
     @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(
         method = "doAddParticle",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;position()Lnet/minecraft/world/phys/Vec3;")
