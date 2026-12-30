@@ -60,6 +60,7 @@ public class GlobalPortalStorage extends SavedData {
     public WeakReference<ServerLevel> world = new WeakReference<>(null);
     private int version = 1;
     private boolean shouldReSync = false;
+    private boolean validateAfterLevelCreation;
     
     // 26.x saved data is decoded by a codec before the level is known,
     // so the raw tag is kept here until get(ServerLevel) binds the world
@@ -126,7 +127,9 @@ public class GlobalPortalStorage extends SavedData {
         
         GlobalPortalStorage storage = world.getDataStorage().computeIfAbsent(TYPE);
         
-        storage.world = new WeakReference<>(world);
+        if (!storage.world.refersTo(world)) {
+            storage.world = new WeakReference<>(world);
+        }
         
         CompoundTag pending = storage.pendingTag;
         if (pending != null) {
@@ -181,7 +184,21 @@ public class GlobalPortalStorage extends SavedData {
     }
     
     private List<Portal> visibleTo(ServerPlayer player) {
-        return data.stream().filter(portal -> portal.broadcastToPlayer(player)).toList();
+        // Public-only worlds can reuse the backing list for synchronous serialization.
+        // Still ask every portal, including subclasses with custom visibility rules.
+        List<Portal> visible = null;
+        for (int i = 0; i < data.size(); i++) {
+            Portal portal = data.get(i);
+            if (!portal.broadcastToPlayer(player)) {
+                if (visible == null) {
+                    visible = new ArrayList<>(data.subList(0, i));
+                }
+            }
+            else if (visible != null) {
+                visible.add(portal);
+            }
+        }
+        return visible == null ? data : visible;
     }
 
     /** A packet without a particular recipient may only contain public portals. */
@@ -240,9 +257,13 @@ public class GlobalPortalStorage extends SavedData {
     private void syncToAllPlayers() {
         ServerLevel currWorld = world.get();
         Validate.notNull(currWorld);
+        var players = currWorld.getServer().getPlayerList().getPlayers();
+        if (players.isEmpty()) {
+            return;
+        }
         // Reuse one packet per distinct view. An empty view clears previously visible portals.
         var packets = new HashMap<List<Portal>, Packet<ClientCommonPacketListener>>();
-        for (ServerPlayer player : currWorld.getServer().getPlayerList().getPlayers()) {
+        for (ServerPlayer player : players) {
             var packet = packets.computeIfAbsent(visibleTo(player), portals -> createSyncPacket(currWorld, portals));
             player.connection.send(packet);
         }
@@ -354,27 +375,45 @@ public class GlobalPortalStorage extends SavedData {
     }
     
     public void tick() {
+        ServerLevel level = world.get();
+        if (level == null) {
+            return;
+        }
+        if (validateAfterLevelCreation) {
+            clearAbnormalPortals(level.getServer());
+            if (validateAfterLevelCreation) {
+                return;
+            }
+        }
         if (shouldReSync) {
             syncToAllPlayers();
             shouldReSync = false;
         }
         
         if (version <= 1) {
-            upgradeData(world.get());
+            upgradeData(level);
             version = 2;
             setDirty(true);
         }
     }
     
     public void clearAbnormalPortals(MinecraftServer server) {
-        data.removeIf(e -> {
-            ResourceKey<Level> dimensionTo = ((Portal) e).getDestDim();
-            if (server.getLevel(dimensionTo) == null) {
-                LOGGER.error("Missing Dimension for global portal {}", dimensionTo.identifier());
+        // The Overworld's saved data can be read before its portal destinations have
+        // been instantiated. Recheck on the first tick, including on integrated servers.
+        validateAfterLevelCreation = !DimensionAPI.areServerDimensionsReady(server);
+        if (validateAfterLevelCreation) {
+            return;
+        }
+        if (data.removeIf(portal -> {
+            ResourceKey<Level> destination = portal.getDestDim();
+            if (destination == null || server.getLevel(destination) == null) {
+                LOGGER.error("Missing dimension for global portal {}", destination);
                 return true;
             }
             return false;
-        });
+        })) {
+            setDirty(true);
+        }
     }
     
     private static void upgradeData(ServerLevel world) {

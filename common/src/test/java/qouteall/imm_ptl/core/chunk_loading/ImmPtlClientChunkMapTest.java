@@ -151,6 +151,43 @@ class ImmPtlClientChunkMapTest {
     }
 
     @Test
+    void unrenderedWorldForgetsChunksThatCameAndWentBetweenExtracts() {
+        var buffers = new ImmPtlClientChunkMap.UpdateTrackingBuffers();
+        boolean[] sections = {true, false, true};
+        for (int x = -2048; x < 2048; x++) {
+            buffers.onChunkAdded(x, -x, -4, sections);
+            buffers.onSectionEmptinessChanged(x, -4, -x, false);
+            buffers.onSectionEmptinessChanged(x, -3, -x, true);
+            buffers.onChunkRemoved(x, -x, -4, sections.length);
+        }
+        assertTrue(buffers.addedLoadedChunks().isEmpty());
+        assertTrue(buffers.removedLoadedChunks().isEmpty());
+        assertTrue(buffers.addedEmptySections().isEmpty());
+        assertTrue(buffers.removedEmptySections().isEmpty());
+    }
+
+    @Test
+    void repeatedReplacementStillRemovesAPreviouslyExtractedChunk() {
+        var buffers = new ImmPtlClientChunkMap.UpdateTrackingBuffers();
+        buffers.onChunkAdded(-2, 3, -4, new boolean[]{true, false});
+        buffers.flip();
+        for (int i = 0; i < 3; i++) {
+            buffers.onChunkRemoved(-2, 3, -4, 2);
+            buffers.onChunkAdded(-2, 3, -4, new boolean[]{false, true});
+        }
+        buffers.onChunkRemoved(-2, 3, -4, 2);
+        assertTrue(buffers.removedLoadedChunks().contains(ChunkPos.pack(-2, 3)));
+        assertTrue(buffers.addedLoadedChunks().isEmpty());
+        assertEquals(2, buffers.removedEmptySections().size());
+        assertTrue(buffers.addedEmptySections().isEmpty());
+        buffers.flip();
+        buffers.onChunkAdded(-2, 3, -4, new boolean[]{true, true});
+        buffers.onChunkRemoved(-2, 3, -4, 2);
+        assertTrue(buffers.removedLoadedChunks().isEmpty());
+        assertTrue(buffers.removedEmptySections().isEmpty());
+    }
+
+    @Test
     void sameFrameDropAndReloadConvergesCorrectlyUnderSectionOcclusionGraphApplyOrder() {
         ImmPtlClientChunkMap.UpdateTrackingBuffers buffers = new ImmPtlClientChunkMap.UpdateTrackingBuffers();
         long chunkLong = ChunkPos.pack(-2, 4);

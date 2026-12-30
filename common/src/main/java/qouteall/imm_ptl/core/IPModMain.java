@@ -6,7 +6,6 @@ import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.EntityType;
 import org.slf4j.Logger;
 import qouteall.imm_ptl.core.block_manipulation.BlockManipulationServer;
-import qouteall.imm_ptl.core.chunk_loading.EntitySync;
 import qouteall.imm_ptl.core.chunk_loading.ImmPtlChunkTickets;
 import qouteall.imm_ptl.core.chunk_loading.ImmPtlChunkTracking;
 import qouteall.imm_ptl.core.chunk_loading.ServerPerformanceMonitor;
@@ -78,8 +77,6 @@ public class IPModMain {
         WorldInfoSender.init();
         
         GlobalPortalStorage.init();
-        
-        EntitySync.init();
         
         ServerTeleportationManager.init();
         

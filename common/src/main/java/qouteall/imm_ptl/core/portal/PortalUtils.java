@@ -1,6 +1,5 @@
 package qouteall.imm_ptl.core.portal;
 
-import com.google.common.collect.Streams;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -15,12 +14,10 @@ import qouteall.imm_ptl.core.McHelper;
 import qouteall.imm_ptl.core.portal.global_portals.GlobalPortalStorage;
 import qouteall.q_misc_util.my_util.RayTraceResult;
 
-import java.util.Comparator;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 public class PortalUtils {
     /**
@@ -41,33 +38,28 @@ public class PortalUtils {
         Level world, Vec3 from, Vec3 to, boolean includeGlobalPortal,
         Predicate<Portal> predicate, double leniency
     ) {
-        Stream<Portal> portalStream = McHelper.getEntitiesNearby(
-            world,
-            from,
-            Portal.class,
-            from.distanceTo(to)
-        ).stream();
-        if (includeGlobalPortal) {
-            List<Portal> globalPortals = GlobalPortalStorage.getGlobalPortals(world);
-            portalStream = Streams.concat(
-                portalStream,
-                globalPortals.stream()
-            );
+        List<Portal> local = McHelper.getEntitiesNearby(world, from, Portal.class, from.distanceTo(to));
+        List<Portal> global = includeGlobalPortal ? GlobalPortalStorage.getGlobalPortals(world) : List.of();
+        // This runs for every pick. Only allocate a pair for the winner and keep
+        // the original encounter order (local first) when hit distances tie.
+        Portal closest = null;
+        RayTraceResult nearest = null;
+        double best = Double.POSITIVE_INFINITY;
+        int localCount = local.size();
+        for (int i = 0, n = localCount + global.size(); i < n; i++) {
+            Portal portal = i < localCount ? local.get(i) : global.get(i - localCount);
+            RayTraceResult hit = portal.generalRayTrace(from, to, leniency);
+            if (hit == null || !predicate.test(portal)) continue;
+            double distance = hit.hitPos().distanceToSqr(from);
+            if (distance < best) {
+                best = distance;
+                closest = portal;
+                nearest = hit;
+            }
         }
-        return portalStream.map(
-            portal -> new Pair<Portal, RayTraceResult>(
-                portal, portal.generalRayTrace(from, to, leniency)
-            )
-        ).filter(
-            portalAndHitPos -> portalAndHitPos.getSecond() != null
-                && predicate.test(portalAndHitPos.getFirst())
-        ).min(
-            Comparator.comparingDouble(
-                portalAndHitPos -> portalAndHitPos.getSecond().hitPos().distanceToSqr(from)
-            )
-        );
+        return nearest == null ? Optional.empty() : Optional.of(new Pair<>(closest, nearest));
     }
-    
+
     public static Optional<Pair<Portal, RayTraceResult>> raytracePortalFromEntityView(
         Entity player, float partialTick, double maxDistance, boolean includeGlobalPortal,
         Predicate<Portal> predicate
@@ -173,7 +165,7 @@ public class PortalUtils {
                     return p.isInteractableBy(player);
                 }
                 else {
-                    return p.isVisible();
+                    return p.isVisible() && p.hasDestinationDimension();
                 }
             }
         );
@@ -187,63 +179,31 @@ public class PortalUtils {
         );
         BlockHitResult blockHitResult = world.clip(context);
         
-        boolean portalHitFound = portalHit.isPresent();
-        boolean blockHitFound = blockHitResult.getType() == HitResult.Type.BLOCK;
-        
-        boolean shouldContinueRaytraceInsidePortal = false;
-        if (portalHitFound && blockHitFound) {
-            RayTraceResult rtResult = portalHit.get().getSecond();
-            double portalDistance = rtResult.hitPos().distanceTo(startingPoint);
-            double blockDistance = blockHitResult.getLocation().distanceTo(startingPoint);
-            // add a little to block distance to make it raytrace to portal
-            // when portal overlaps with block surface
-            if (portalDistance < blockDistance + 0.0001) {
-                // continue raytrace from within the portal
-                shouldContinueRaytraceInsidePortal = true;
-            }
-            else {
-                return new PortalAwareRaytraceResult(
-                    world, blockHitResult, portalsPassingThrough
-                );
-            }
+        double portalDistance = portalHit.isPresent()
+            ? portalHit.get().getSecond().hitPos().distanceTo(startingPoint) : Double.POSITIVE_INFINITY;
+        // Prefer the portal when its surface coincides with a block face.
+        if (blockHitResult.getType() == HitResult.Type.BLOCK
+            && portalDistance >= blockHitResult.getLocation().distanceTo(startingPoint) + 0.0001) {
+            return new PortalAwareRaytraceResult(world, blockHitResult, portalsPassingThrough);
         }
-        else if (!portalHitFound && blockHitFound) {
-            return new PortalAwareRaytraceResult(
-                world, blockHitResult, portalsPassingThrough
-            );
-        }
-        else if (portalHitFound && !blockHitFound) {
-            // continue raytrace from within the portal
-            shouldContinueRaytraceInsidePortal = true;
-        }
-        
-        if (shouldContinueRaytraceInsidePortal) {
-            RayTraceResult rtResult = portalHit.get().getSecond();
-            double portalDistance = rtResult.hitPos().distanceTo(startingPoint);
-            Portal portal = portalHit.get().getFirst();
-            
-            Vec3 newStartingPoint = portal.transformPoint(rtResult.hitPos())
-                .add(rtResult.surfaceNormal().scale(-0.001));
-            Vec3 newDirection = portal.transformLocalVecNonScale(direction);
-            double restDistance = maxDistance - portalDistance;
-            if (restDistance < 0) {
-                return null;
-            }
-            return portalAwareRayTraceFull(
-                portal.getDestinationWorld(),
-                newStartingPoint,
-                newDirection,
-                restDistance,
-                entity,
-                clipContextBlock, clipContextFluid,
-                Stream.concat(
-                    portalsPassingThrough.stream(), Stream.of(portal)
-                ).collect(Collectors.toList()),
-                maxPortalLayer
-            );
-        }
-        else {
+        double remaining = maxDistance - portalDistance;
+        if (portalHit.isEmpty() || remaining <= 0 || portalsPassingThrough.size() >= maxPortalLayer) {
             return null;
         }
+
+        Portal portal = portalHit.get().getFirst();
+        Vec3 destination = portal.transformPoint(portalHit.get().getSecond().hitPos());
+        Vec3 newDirection = portal.transformLocalVecNonScale(direction);
+        // The surface normal belongs to the entry world. Move along the exit
+        // ray instead, keeping the end of the ray at the original reach limit.
+        double offset = Math.min(0.001, remaining);
+        Vec3 newStartingPoint = destination.add(newDirection.scale(offset));
+        List<Portal> path = new ArrayList<>(portalsPassingThrough.size() + 1);
+        path.addAll(portalsPassingThrough);
+        path.add(portal);
+        return portalAwareRayTraceFull(
+            portal.getDestinationWorld(), newStartingPoint, newDirection, remaining - offset,
+            entity, clipContextBlock, clipContextFluid, path, maxPortalLayer
+        );
     }
 }

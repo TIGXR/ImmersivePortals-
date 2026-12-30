@@ -11,6 +11,7 @@
     "iris.MixinIrisCommonUniforms",
     "iris.MixinIrisShaderCreator",
     "iris.MixinIrisHandRenderer",
+    "iris.MixinIrisShadowRenderer",
     "euphoria.MixinEuphoriaDimensionShaderRefresh",
     "fwa.MixinFancyWorldAnimationsClient",
     "litematica.MixinLitematicaLevelRenderer",
@@ -27,6 +28,7 @@
     "voicechat.MixinVoiceChatAudioChannel"
   ],
   "mixins": [
+    "glass.MixinRemoteSceneServerManager",
     "cardinal_comp.MixinCardinalCompComponentKey",
     "polymer.MixinPolymerImmersivePortalsUtils",
     "polymer.MixinPolymerCoreImmersivePortalsUtils"
