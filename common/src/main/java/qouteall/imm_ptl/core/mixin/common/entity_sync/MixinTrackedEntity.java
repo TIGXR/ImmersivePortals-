@@ -1,5 +1,7 @@
 package qouteall.imm_ptl.core.mixin.common.entity_sync;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
@@ -29,6 +31,7 @@ import qouteall.imm_ptl.core.miscellaneous.IPVanillaCopy;
 import qouteall.imm_ptl.core.mixin.common.other_sync.MixinPlayerList;
 import qouteall.imm_ptl.core.network.PacketRedirection;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -50,6 +53,17 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
     @Shadow
     protected abstract int getEffectiveRange();
     
+    // Vanilla constructs a recursive passenger stream even for an empty list.
+    // Keep its range computation, loader hooks and full traversal for occupied vehicles.
+    @WrapOperation(
+        method = "getEffectiveRange",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getIndirectPassengers()Ljava/lang/Iterable;"),
+        require = 0
+    )
+    private Iterable<Entity> ip_skipEmptyPassengerStream(Entity tracked, Operation<Iterable<Entity>> original) {
+        return tracked.getPassengers().isEmpty() ? Collections.emptyList() : original.call(tracked);
+    }
+
     @Shadow
     @Final
     private Set<ServerPlayerConnection> seenBy;
@@ -153,42 +167,41 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
             entity.chunkPosition().x(), entity.chunkPosition().z()
         );
         
-        // no need to clamp it with render distance, as we check chunk watch records now
-        int effectiveRange = getEffectiveRange();
-        
-        seenBy.removeIf(connection -> {
-            ServerPlayer player = connection.getPlayer();
-            boolean shouldRemove = !watches(entity, watchRecMap, effectiveRange, player);
-            if (shouldRemove) {
-                PacketRedirection.withForceRedirect(
-                    ((ServerLevel) entity.level()),
-                    () -> {
-                        this.serverEntity.removePairing(player);
-                    }
-                );
+        if (watchRecMap == null || watchRecMap.isEmpty()) {
+            if (!seenBy.isEmpty()) {
+                PacketRedirection.withForceRedirect((ServerLevel) entity.level(), this::ip_onDimensionRemove);
             }
-            return shouldRemove;
-        });
-        
-        if (watchRecMap != null) {
-            for (var e : watchRecMap.entrySet()) {
-                ServerPlayer player = e.getKey();
-                ImmPtlChunkTracking.PlayerWatchRecord rec = e.getValue();
-                
-                if (recWatches(entity, effectiveRange, rec, player)) {
-                    if (seenBy.add(player.connection)) {
-                        PacketRedirection.withForceRedirect(
-                            ((ServerLevel) entity.level()),
-                            () -> {
-                                this.serverEntity.addPairing(player);
-                            }
-                        );
-                    }
-                }
+            return;
+        }
+
+        // Keep checking existing viewers on every tracking pass. A portal may
+        // have changed owners even when neither the entity nor the player moved.
+        int effectiveRange = getEffectiveRange();
+        for (var it = seenBy.iterator(); it.hasNext();) {
+            ServerPlayerConnection connection = it.next();
+            ServerPlayer player = connection.getPlayer();
+            if (player.connection != connection || !watches(entity, watchRecMap, effectiveRange, player)) {
+                PacketRedirection.withForceRedirect(
+                    (ServerLevel) entity.level(), () -> serverEntity.removePairing(player)
+                );
+                it.remove();
+            }
+        }
+
+        // Every remaining connection now corresponds to a distinct watch record.
+        // Avoid a second visibility check and a map iterator in the common case.
+        if (seenBy.size() == watchRecMap.size()) return;
+        for (var rec : watchRecMap.values()) {
+            ServerPlayer player = rec.player;
+            if (!seenBy.contains(player.connection) && recWatches(entity, effectiveRange, rec, player)) {
+                seenBy.add(player.connection);
+                PacketRedirection.withForceRedirect(
+                    (ServerLevel) entity.level(), () -> serverEntity.addPairing(player)
+                );
             }
         }
     }
-    
+
     @Unique
     private static boolean watches(
         Entity entity,
@@ -214,7 +227,7 @@ public abstract class MixinTrackedEntity implements IETrackedEntity {
             return false;
         }
         
-        if (!rec.isLoadedToPlayer) {
+        if (!rec.isValid || !rec.isLoadedToPlayer) {
             // when player logging in standing on cross portal collision
             // we need to send add entity packet early,
             // otherwise cross portal collision will not work early enough

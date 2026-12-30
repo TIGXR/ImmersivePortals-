@@ -90,6 +90,10 @@ public class ServerTeleportationManager {
         DimensionAPI.SERVER_PRE_REMOVE_DIMENSION_EVENT.register(
             world -> of(world.getServer()).evacuatePlayersFromDimension(world)
         );
+        // Evacuation immediately recalculates each player's visible chunks. It
+        // can see a portal back into the level until its registry entry is gone.
+        // Clear these watches after evacuation and before the ID is retired.
+        DimensionAPI.SERVER_PRE_REMOVE_DIMENSION_EVENT.register(ImmPtlChunkTracking::onDimensionRemove);
     }
     
     public ServerTeleportationManager() {
@@ -230,6 +234,11 @@ public class ServerTeleportationManager {
             portal.onEntityTeleportedOnServer(player);
             
             ScaleUtils.onServerEntityTeleported(player, portal);
+            if (portal.hasScaling() && portal.isTeleportChangesScale()) {
+                // Keeping the eyes at the exit moves the feet after teleportPlayer reset them.
+                McHelper.adjustVehicle(player);
+                player.connection.resetPosition();
+            }
             
             if (portal.getTeleportChangesGravity()) {
                 Direction oldGravityDir = GravityChangerInterface.invoker.getGravityDirection(player);
@@ -516,6 +525,7 @@ public class ServerTeleportationManager {
     
     private void manageGlobalPortalTeleportation() {
         for (ServerLevel world : MiscHelper.getServer().getAllLevels()) {
+            if (GlobalPortalStorage.getGlobalPortals(world).isEmpty()) continue;
             for (Entity entity : world.getAllEntities()) {
                 if (!(entity instanceof ServerPlayer)) {
                     Portal collidingPortal = ((IEEntity) entity).ip_getCollidingPortal();
@@ -577,9 +587,13 @@ public class ServerTeleportationManager {
         McHelper.setEyePos(entity, newEyePos, newEyePos);
         McHelper.updateBoundingBox(entity);
         
-        // living entities do position interpolation
-        // it may interpolate into unloaded chunks and stuck
-        // avoid position interpolation
+        portal.onEntityTeleportedOnServer(entity);
+        if (entity.isRemoved()) {
+            return; // A portal command may have killed or moved the entity again.
+        }
+        ScaleUtils.onServerEntityTeleported(entity, portal);
+
+        // Snap to the final feet position after scaling, avoiding interpolation through unloaded chunks.
         McHelper.sendToTrackers(
             entity,
             McRemoteProcedureCall.createPacketToSendToClient(
@@ -589,10 +603,6 @@ public class ServerTeleportationManager {
                 entity.position()
             )
         );
-        
-        portal.onEntityTeleportedOnServer(entity);
-
-        ScaleUtils.onServerEntityTeleported(entity, portal);
 
         // keep the arrival area simulated for a while, even when no player is in that dimension
         // (otherwise the entity freezes until a player enters, see PortalSimulationTickets)

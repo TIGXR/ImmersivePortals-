@@ -21,6 +21,7 @@ import java.util.UUID;
 
 @Config(name = "immersive_portals")
 public class IPConfig {
+    public static final int MAX_LIVE_PORTAL_DISTANCE = 16;
     private static final Gson CONFIG_GSON = new GsonBuilder().setPrettyPrinting().create();
     private static volatile @Nullable IPConfig instance;
     // json does not allow comments...
@@ -40,13 +41,18 @@ public class IPConfig {
     @ConfigEntry.Category("client")
     @ConfigEntry.Gui.Tooltip
     public boolean pureMirror = false;
-    @ConfigEntry.Gui.Excluded
+    @ConfigEntry.Category("client")
+    @ConfigEntry.Gui.Tooltip
     public boolean renderYourselfInPortal = true;
     @ConfigEntry.Category("client")
     @ConfigEntry.Gui.Tooltip
     public boolean correctCrossPortalEntityRendering = true;
     @ConfigEntry.Category("client")
     public boolean reducedPortalRendering = false;
+    @ConfigEntry.Category("client")
+    @ConfigEntry.BoundedDiscrete(min = 0, max = MAX_LIVE_PORTAL_DISTANCE)
+    @ConfigEntry.Gui.Tooltip
+    public int livePortalDistance = 0;
     @ConfigEntry.Category("client")
     public boolean netherPortalOverlay = false;
     @ConfigEntry.Category("client")
@@ -239,6 +245,7 @@ public class IPConfig {
             disabledWarnings = new HashSet<>();
         }
         maxPortalLayer = Math.clamp(maxPortalLayer, 0, 10);
+        livePortalDistance = Math.clamp(livePortalDistance, 0, MAX_LIVE_PORTAL_DISTANCE);
         indirectLoadingRadiusCap = Math.clamp(indirectLoadingRadiusCap, 1, 32);
         regularPortalLengthLimit = Math.clamp(regularPortalLengthLimit, 3, 64);
         scaleLimit = Math.clamp(scaleLimit, 4, 128);
@@ -267,6 +274,7 @@ public class IPConfig {
         IPGlobal.netherPortalMode = netherPortalMode;
         IPGlobal.endPortalMode = endPortalMode;
         IPGlobal.reducedPortalRendering = reducedPortalRendering;
+        IPGlobal.livePortalDistance = livePortalDistance;
         IPGlobal.offsetOcclusionQuery = visibilityPrediction;
         IPGlobal.netherPortalOverlay = netherPortalOverlay;
         IPGlobal.scaleLimit = scaleLimit;

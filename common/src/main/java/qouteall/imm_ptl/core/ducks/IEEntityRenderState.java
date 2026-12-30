@@ -2,6 +2,7 @@ package qouteall.imm_ptl.core.ducks;
 
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
+import qouteall.imm_ptl.core.render.ModelClipPlane;
 
 /**
  * Extra data on an EntityRenderState that is a cross-portal projection (see CrossPortalEntityRenderer):
@@ -16,4 +17,8 @@ public interface IEEntityRenderState {
     float ip_getCrossPortalScale();
 
     boolean ip_hasCrossPortalTransform();
+
+    @Nullable ModelClipPlane ip_getModelClip();
+
+    void ip_setModelClip(@Nullable ModelClipPlane clip);
 }

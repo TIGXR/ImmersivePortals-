@@ -53,24 +53,20 @@ public class ChunkVisibility {
     private static int getCappedLoadingDistance(
         Portal portal, ServerPlayer player, int targetLoadingDistance
     ) {
-        PerformanceLevel performanceLevel =
-            ImmPtlChunkTracking.getPlayerInfo(player).performanceLevel;
-        int cap1 = PerformanceLevel.getIndirectLoadingRadiusCap(performanceLevel);
-        int cap2 = IPGlobal.indirectLoadingRadiusCap;
-        int cap3 = PerformanceLevel.getIndirectLoadingRadiusCap(ServerPerformanceMonitor.getLevel());
-        
-        int cap = Math.min(cap1, cap2);
-        
-        // load more for scaling portal
-        if (portal.getScale() > 2) {
-            cap *= 2;
-        }
-        
-        int cappedLoadingDistance = Math.min(targetLoadingDistance, cap);
-        
-        return cappedLoadingDistance;
+        return cappedRadius(
+            targetLoadingDistance, IPGlobal.indirectLoadingRadiusCap, portal.getScale() > 2,
+            ImmPtlChunkTracking.getPlayerInfo(player).performanceLevel, ServerPerformanceMonitor.getLevel()
+        );
     }
-    
+
+    static int cappedRadius(
+        int requested, int configured, boolean enlarged, PerformanceLevel client, PerformanceLevel server
+    ) {
+        int cap = Math.min(configured, PerformanceLevel.getIndirectLoadingRadiusCap(client));
+        cap = Math.min(cap, PerformanceLevel.getIndirectLoadingRadiusCap(server));
+        return Math.min(requested, enlarged ? cap * 2 : cap);
+    }
+
     public static List<Portal> getNearbyPortals(
         ServerLevel world, Vec3 pos, Predicate<Portal> predicate,
         int radiusChunks, int radiusChunksForGlobalPortals
@@ -106,7 +102,7 @@ public class ChunkVisibility {
     }
     
     private static ChunkLoader getGeneralDirectPortalLoader(
-        ServerPlayer player, Portal portal
+        ServerPlayer player, Portal portal, Vec3 transformedPlayerPos
     ) {
         if (portal.getIsGlobal()) {
             int renderDistance = Math.min(
@@ -123,7 +119,7 @@ public class ChunkVisibility {
                 new DimensionalChunkPos(
                     portal.getDestDim(),
                     ChunkPos.containing(BlockPos.containing(
-                        portal.transformPoint(player.position())
+                        transformedPlayerPos
                     ))
                 ),
                 renderDistance
@@ -207,6 +203,12 @@ public class ChunkVisibility {
     public static void foreachBaseChunkLoaders(
         ServerPlayer player, Consumer<ChunkLoader> func
     ) {
+        foreachBaseChunkLoaders(player, func, null);
+    }
+
+    static void foreachBaseChunkLoaders(
+        ServerPlayer player, Consumer<ChunkLoader> func, List<Portal> particlePortals
+    ) {
         PerformanceLevel perfLevel = ImmPtlChunkTracking.getPlayerInfo(player).performanceLevel;
         int visiblePortalRangeChunks = PerformanceLevel.getVisiblePortalRangeChunks(perfLevel);
         int indirectVisiblePortalRangeChunks = PerformanceLevel.getIndirectVisiblePortalRangeChunks(perfLevel);
@@ -218,10 +220,11 @@ public class ChunkVisibility {
         List<Portal> nearbyPortals = getNearbyPortals(
             ((ServerLevel) player.level()),
             player.position(),
-            portal -> portal.broadcastToPlayer(player),
+            portal -> portal.broadcastToPlayer(player) && portal.hasDestinationDimension(),
             visiblePortalRangeChunks, 256
         );
         
+        boolean loadNested = !isShrinkLoading();
         for (Portal portal : nearbyPortals) {
             Level destinationWorld = portal.getDestinationWorld();
     
@@ -229,18 +232,19 @@ public class ChunkVisibility {
                 continue;
             }
     
+            if (particlePortals != null && portal.isVisible()) particlePortals.add(portal);
             Vec3 transformedPlayerPos = portal.transformPoint(player.position());
             
-            func.accept(getGeneralDirectPortalLoader(player, portal));
+            func.accept(getGeneralDirectPortalLoader(player, portal, transformedPlayerPos));
     
-            if (!isShrinkLoading()) {
+            if (loadNested) {
                 Vec3 indirectSearchPos = getIndirectPortalSearchPos(
                     portal.getIsGlobal(), transformedPlayerPos, portal.getDestPos()
                 );
                 List<Portal> indirectNearbyPortals = getNearbyPortals(
                     ((ServerLevel) destinationWorld),
                     indirectSearchPos,
-                    p -> p.broadcastToPlayer(player),
+                    p -> p.broadcastToPlayer(player) && p.hasDestinationDimension(),
                     indirectVisiblePortalRangeChunks, 32
                 );
     

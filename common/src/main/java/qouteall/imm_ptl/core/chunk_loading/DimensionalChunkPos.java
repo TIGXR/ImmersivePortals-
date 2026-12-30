@@ -4,8 +4,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 
-import java.util.Objects;
-
 
 public class DimensionalChunkPos {
     public final ResourceKey<Level> dimension;
@@ -38,7 +36,8 @@ public class DimensionalChunkPos {
     
     @Override
     public int hashCode() {
-        return Objects.hash(dimension, x, z);
+        // Avoid a varargs array and boxed coordinates in the chunk loader map.
+        return 31 * (31 * dimension.hashCode() + x) + z;
     }
     
     @Override

@@ -1,62 +1,85 @@
 # Immersive Portals Continued
 
-See through portals, walk between dimensions without a loading screen, and build non-Euclidean spaces.
+![See-through Nether portal in Minecraft with shaders](https://raw.githubusercontent.com/TIGXR/ImmersivePortals-/main/docs/images/immersive-portals-showcase.jpg)
 
-This branch targets **Minecraft Java 26.4.1**. Fabric is the primary platform. You can also build for NeoForge and MinecraftForge.
+See through portals, walk between dimensions without a loading screen, and build spaces that connect in unexpected ways.
 
-![See-through Nether portal in Minecraft with shaders](docs/images/immersive-portals-showcase.jpg)
+**This branch · Minecraft 26.4.1 · IPC 26.4.1-beta.3**
 
-## Links
+Available for Fabric, NeoForge and Forge. Use the JAR that matches both your Minecraft version and your mod loader.
 
-- **Download on CurseForge:** https://www.curseforge.com/minecraft/mc-mods/ipc
-- **Download on Modrinth:** https://modrinth.com/mod/ipc
-- **Wiki:** https://labs.tigxr.com/wiki/immersive-portals/
-- **Discord (Support, Releases & Bug Reports):** https://discord.gg/jbpVurfmjn
-- **Patreon:** https://www.patreon.com/c/TIGXRLabs
+[CurseForge](https://www.curseforge.com/minecraft/mc-mods/ipc/files/all) · [Modrinth](https://modrinth.com/mod/ipc/versions) · [GitHub releases](https://github.com/TIGXR/ImmersivePortals-/releases) · [Wiki](https://labs.tigxr.com/wiki/immersive-portals/) · [Discord](https://discord.gg/jbpVurfmjn) · [Patreon](https://www.patreon.com/c/TIGXRLabs)
 
-> Additional Minecraft versions and mod loaders will be supported if there is enough demand.
+## Choose a build
 
-## Extensive, Up-to-Date Wiki & Addon Ecosystem
+| Minecraft Java | IPC beta | Loaders | Source branch |
+| --- | --- | --- | --- |
+| 26.4.1 | `26.4.1-beta.3` | Fabric, NeoForge, Forge | [port-26.4.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4.1) |
+| 26.4 | `26.4.0-beta.7` | Fabric, NeoForge | [port-26.4](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4) |
+| 26.3 | `26.3.0-beta.6` | Fabric, NeoForge, Forge | [port-26.3](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.3) |
+| 26.2 | `26.2.0-beta.6` | Fabric, NeoForge, Forge | [port-26.2](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.2) |
+| 26.1, 26.1.1, 26.1.2 | `26.1.0-beta.5` | Fabric, NeoForge, Forge | [port-26.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.1) |
 
-- The [Immersive Portals Continued Wiki](https://labs.tigxr.com/wiki/immersive-portals/) covers setup, shaders, Vivecraft VR, the Portal Wand, Dimension Stack, World Wrapping, custom portal datapacks and `/portal` commands.
-- **Make Addons & Port Classic Addons:** We actively welcome community developers to build new addons or port classic Immersive Portals addons (such as scale, gravity, and gameplay extensions) to Minecraft `26.1`–`26.4.1`! Join the [Discord](https://discord.gg/jbpVurfmjn) or open a PR/issue here to get involved.
+The three 26.1 releases share one JAR per loader. Minecraft 26.4 and 26.4.1 have separate builds. Forge support returns in 26.4.1.
 
-## Minecraft 26.4.1
+## Install or update
 
-Use Java 25. Install the JAR that matches your loader on both the client and the server. Use the corresponding branch for earlier Minecraft versions.
+1. Use Java 25 and a mod loader for your version of Minecraft. We recommend at least 4 GB of RAM for the game.
+2. Download the matching IPC JAR. On Fabric, also install [Fabric API](https://modrinth.com/mod/fabric-api) for the same Minecraft version.
+3. Place the JAR in `mods/` and remove the previous IPC JAR. For multiplayer, install matching builds on the client and the dedicated server.
 
-| Loader | Build used for 26.4.1 | Configuration |
-| --- | --- | --- |
-| Fabric | Loader `0.20.1` and Fabric API `0.170.0+26.4.1` | Bundled Cloth Config, optional Mod Menu `22.0.0-rc.2` |
-| NeoForge | `26.4.1.1-beta` | Bundled Cloth Config |
-| MinecraftForge | `26.4.1-68.0.0` | Built-in config screen |
+All builds include DimLib. Fabric and NeoForge bundle Cloth Config. Forge uses a built-in config screen. Settings are stored in `config/immersive_portals.json`.
 
-All three builds bundle DimLib `1.2.0+mc26.4.1` and use `config/immersive_portals.json`. Fabric and NeoForge include Cloth Config `26.4.173`.
+### Minecraft 26.4.1 build versions
 
-For shaders on Fabric, use Sodium `0.9.4+mc26.4` and Iris `1.12.5+mc26.4.1`. Portal rendering and teleportation were tested on Vulkan with shaders off and with BSL `10.1.3`.
+| Loader | Versions used for the build |
+| --- | --- |
+| Fabric | Fabric Loader `0.20.1` and Fabric API `0.170.0+26.4.1` |
+| NeoForge | `26.4.1.1-beta` |
+| Forge | `26.4.1-68.0.0` |
 
-## Building from Source
+## What changed on 30 December
 
-Start with Fabric. Disabling Forge during this step skips ForgeGradle's Minecraft setup.
+- Fixed a case where sprinting through a portal against a wall could send you straight back. Private portals still enforce access rules.
+- **Live Portal Distance** lets you choose when Nether portals reveal the other side. Open Client Config and leave it on Auto, or choose 1–16 blocks. The view fades in as you approach and back to purple as you step away. The updated tooltip explains the range.
+- Dimensions created with `/dims add_dimension` or `/dims clone_dimension` now survive normal restarts along with their portals. New dimensions start ticking immediately.
+- Fixed a resource pack reload failure on Minecraft 26.3 with Fabric API 0.170.0. Packs stayed enabled after restarting with and without Iris and Sodium.
+- Turn off **Render Yourself In Portal** in Client Config to hide your own model, armor and shadow. Use `/portal toggle doRenderPlayer` to change a single face.
+- A headset test passed with Vivecraft 1.3.19 and SteamVR on Fabric 26.3. See the [compatibility guide](https://labs.tigxr.com/wiki/immersive-portals/mod-and-shader-compatibility/#vr-tests) for simulated checks on other builds.
+
+## Modpack and server owners
+
+Back up your world first. Replace the previous IPC JAR on clients and servers together. Use Java 25 and install Fabric API on Fabric.
+
+This update cannot recreate entrances that an older build already deleted. Avoid reapplying Dimension Stack over an existing wrapping zone. To undo a scale change, return through the inverse portal first. The reset stick can leave movement changes in place.
+
+[Read the full changelog](https://labs.tigxr.com/wiki/immersive-portals/whats-new-and-changelog/).
+
+## Building with portals
+
+Create see-through Nether and End portals, mirrors and custom portals. Interact with blocks and entities on the other side, hear sounds through portals, or use Dimension Stack and World Wrapping to connect entire worlds.
+
+The [wiki](https://labs.tigxr.com/wiki/immersive-portals/) covers the Portal Wand, isometric views, custom datapacks and `/portal` commands. See the [compatibility guide](https://labs.tigxr.com/wiki/immersive-portals/mod-and-shader-compatibility/) for Sodium, Iris, Vivecraft and other mods. For example, on Minecraft 26.3, Sodium `0.9.3+mc26.3` pairs with Iris `1.12.3+mc26.3`. Iris `1.11.7` needs Sodium `0.9.2`.
+
+## Build from source
+
+Use JDK 25. Select the source branch from the table before building. For this version, start in a clone of this repository and run the following commands.
 
 ```bash
-./gradlew -Penable_forge=false :fabric:build :fabric:validateAccessWidener
+git switch port-26.4.1
+./gradlew :fabric:build :neoforge:build :forge:build
 ```
 
-Build the shared tests and the remaining loaders with the same JDK.
+On Windows, use `.\gradlew.bat` in PowerShell. To build just one loader, run its task on its own. For example, `./gradlew :fabric:build`. On Minecraft 26.4, omit `:forge:build`.
 
-```bash
-./gradlew :common:test :neoforge:build :forge:build
-```
+Each loader writes its mod JAR to `build/libs/` inside the loader directory. For example, a Fabric build goes to `fabric/build/libs/`.
 
-Each loader writes its mod JAR to its own `build/libs/` directory. Select the file ending in `-fabric.jar`, `-neoforge.jar`, or `-forge.jar`.
+We welcome addons and ports of classic extensions. Join the [Discord](https://discord.gg/jbpVurfmjn) or [open an issue](https://github.com/TIGXR/ImmersivePortals-/issues) to discuss compatibility.
 
-> ### ❤️ Thank You to the Original Creator
->
-> **[Immersive Portals](https://modrinth.com/mod/immersiveportals)** by **[qouteall](https://modrinth.com/user/qouteall)** is easily one of the most groundbreaking Minecraft mods ever created.  
-> Huge thank you to **qouteall** and the **iPortalTeam** for open-sourcing this incredible project under Apache-2.0 and making continued ports like this possible. 🙏
+## Credits and license
 
-## Credits & License
+Thank you to [qouteall](https://modrinth.com/user/qouteall) and the **iPortalTeam** for creating and open-sourcing [Immersive Portals](https://modrinth.com/mod/immersiveportals) and DimLib.
 
-Licensed under the **Apache License 2.0** (see [LICENSE](LICENSE)).  
-Original mod by **qouteall** & **iPortalTeam**, prior 26.x porting by **Dynamotivation**, **CaseBacon**, and **Kurokekkon**, maintained by **TIGXR Labs**.
+**Dynamotivation**, **CaseBacon** and **Kurokekkon** contributed earlier 26.x porting work. **TIGXR Labs** maintains Immersive Portals Continued.
+
+Licensed under the [Apache License 2.0](LICENSE).

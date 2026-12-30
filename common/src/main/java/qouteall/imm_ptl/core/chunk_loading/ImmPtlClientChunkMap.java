@@ -146,29 +146,32 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
     
     @Override
     public LevelChunk getChunk(int x, int z, ChunkStatus chunkStatus, boolean create) {
-        return readChunkMap(chunkMap -> {
-            LevelChunk chunk = chunkMap.get(ChunkPos.pack(x, z));
-            if (chunk != null) {
-                return chunk;
-            }
-            
-            return create ? this.emptyChunk : null;
-        });
+        LevelChunk chunk = lookupChunk(ChunkPos.pack(x, z));
+        return chunk == null && create ? emptyChunk : chunk;
     }
-    
+
+    // Main-thread gets dominate terrain extraction. Avoid a capturing callback
+    // per lookup and keep the secondary map under the same lock as writers.
+    private LevelChunk lookupChunk(long key) {
+        if (Thread.currentThread() == mainThread) {
+            return chunkMapForMainThread.get(key);
+        }
+        synchronized (chunkMapForOtherThreads) {
+            return chunkMapForOtherThreads.get(key);
+        }
+    }
+
     /**
      * Overrides Voxy's {@code ICheekyClientChunkCache#voxy$cheekyGetChunk(int, int)} mixed into
      * {@link ClientChunkCache}, since {@code ImmPtlClientChunkMap} does not populate vanilla's
      * {@code ClientChunkCache.storage} array. Harmless when Voxy is absent.
      */
     public LevelChunk voxy$cheekyGetChunk(int x, int z) {
-        return readChunkMap(chunkMap -> chunkMap.get(ChunkPos.pack(x, z)));
+        return lookupChunk(ChunkPos.pack(x, z));
     }
     
     public boolean isChunkLoaded(int x, int z) {
-        return readChunkMap(chunkMap -> {
-            return chunkMap.containsKey(ChunkPos.pack(x, z));
-        });
+        return lookupChunk(ChunkPos.pack(x, z)) != null;
     }
     
     @Override
@@ -349,6 +352,10 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
         private final LongOpenHashSet[] removedEmptySections = new LongOpenHashSet[BUFFER_COUNT];
         private final LongOpenHashSet[] addedLoadedChunks = new LongOpenHashSet[BUFFER_COUNT];
         private final LongOpenHashSet[] removedLoadedChunks = new LongOpenHashSet[BUFFER_COUNT];
+        // If a chunk was present at the last extraction and is dropped then
+        // reloaded, its next drop must still reach the graph. A chunk that both
+        // arrived and went away between extractions needs no record at all.
+        private final LongOpenHashSet replaced = new LongOpenHashSet(0);
         private int updatingSetsIndex = 0;
 
         UpdateTrackingBuffers() {
@@ -377,6 +384,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
         }
 
         void flip() {
+            replaced.clear();
             updatingSetsIndex = (updatingSetsIndex + 1) % BUFFER_COUNT;
             addedEmptySections[updatingSetsIndex].clear();
             removedEmptySections[updatingSetsIndex].clear();
@@ -390,7 +398,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
             int idx = updatingSetsIndex;
             long chunkLong = pos.pack();
             addedLoadedChunks[idx].add(chunkLong);
-            removedLoadedChunks[idx].remove(chunkLong);
+            if (removedLoadedChunks[idx].remove(chunkLong)) replaced.add(chunkLong);
             for (int i = 0; i < sections.length; i++) {
                 if (sections[i].hasOnlyAir()) {
                     long secLong = SectionPos.asLong(pos.x(), chunk.getSectionYFromSectionIndex(i), pos.z());
@@ -404,7 +412,7 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
             int idx = updatingSetsIndex;
             long chunkLong = ChunkPos.pack(chunkX, chunkZ);
             addedLoadedChunks[idx].add(chunkLong);
-            removedLoadedChunks[idx].remove(chunkLong);
+            if (removedLoadedChunks[idx].remove(chunkLong)) replaced.add(chunkLong);
             for (int i = 0; i < sectionHasOnlyAir.length; i++) {
                 if (sectionHasOnlyAir[i]) {
                     long secLong = SectionPos.asLong(chunkX, minSectionY + i, chunkZ);
@@ -448,27 +456,19 @@ public class ImmPtlClientChunkMap extends ClientChunkCache {
 
         void onChunkRemoved(LevelChunk chunk) {
             ChunkPos pos = chunk.getPos();
-            LevelChunkSection[] sections = chunk.getSections();
-            int idx = updatingSetsIndex;
-            long chunkLong = pos.pack();
-            removedLoadedChunks[idx].add(chunkLong);
-            addedLoadedChunks[idx].remove(chunkLong);
-            for (int i = 0; i < sections.length; i++) {
-                long secLong = SectionPos.asLong(pos.x(), chunk.getSectionYFromSectionIndex(i), pos.z());
-                removedEmptySections[idx].add(secLong);
-                addedEmptySections[idx].remove(secLong);
-            }
+            onChunkRemoved(pos.x(), pos.z(), chunk.getSectionYFromSectionIndex(0), chunk.getSections().length);
         }
 
         void onChunkRemoved(int chunkX, int chunkZ, int minSectionY, int sectionCount) {
             int idx = updatingSetsIndex;
             long chunkLong = ChunkPos.pack(chunkX, chunkZ);
-            removedLoadedChunks[idx].add(chunkLong);
-            addedLoadedChunks[idx].remove(chunkLong);
+            boolean transientChunk = addedLoadedChunks[idx].remove(chunkLong) && !replaced.remove(chunkLong);
+            if (!transientChunk) removedLoadedChunks[idx].add(chunkLong);
             for (int i = 0; i < sectionCount; i++) {
-                long secLong = SectionPos.asLong(chunkX, minSectionY + i, chunkZ);
-                removedEmptySections[idx].add(secLong);
-                addedEmptySections[idx].remove(secLong);
+                long section = SectionPos.asLong(chunkX, minSectionY + i, chunkZ);
+                addedEmptySections[idx].remove(section);
+                if (transientChunk) removedEmptySections[idx].remove(section);
+                else removedEmptySections[idx].add(section);
             }
         }
 

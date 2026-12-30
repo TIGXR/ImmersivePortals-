@@ -6,6 +6,8 @@ import net.minecraft.client.renderer.fog.FogRenderer;
 import org.joml.Matrix4f;
 
 public interface IEGameRendererPortal {
+    boolean ip_shouldRenderBlockOutline();
+
     FogRenderer ip_getFogRenderer();
 
     /**
