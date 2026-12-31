@@ -32,13 +32,10 @@ public class ScaleUtils {
             
             Validate.notNull(player, "Player is null");
             
+            double oldScale = getScale(player);
             doScalingForEntity(player, portal);
-            
-            IECamera camera = (IECamera) client.gameRenderer.mainCamera();
-            camera.ip_setCameraY(
-                ((float) (camera.ip_getCameraY() * portal.getScaling())),
-                ((float) (camera.ip_getLastCameraY() * portal.getScaling()))
-            );
+            double cameraRatio = oldScale > 0 ? getScale(player) / oldScale : 1.0;
+            IECamera.scaleEyeHeightIfSupported(client.gameRenderer.mainCamera(), cameraRatio);
         }
     }
     

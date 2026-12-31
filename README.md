@@ -4,7 +4,7 @@
 
 See through portals, walk between dimensions without a loading screen, and build spaces that connect in unexpected ways.
 
-**Latest beta · Minecraft 26.4.1 · IPC 26.4.1-beta.3**
+**Latest beta · Minecraft 26.4.1 · IPC 26.4.1-beta.4**
 
 Available for Fabric, NeoForge and Forge. Use the JAR that matches both your Minecraft version and your mod loader.
 
@@ -14,11 +14,11 @@ Available for Fabric, NeoForge and Forge. Use the JAR that matches both your Min
 
 | Minecraft Java | IPC beta | Loaders | Source branch |
 | --- | --- | --- | --- |
-| 26.4.1 | `26.4.1-beta.3` | Fabric, NeoForge, Forge | [port-26.4.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4.1) |
-| 26.4 | `26.4.0-beta.7` | Fabric, NeoForge | [port-26.4](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4) |
-| 26.3 | `26.3.0-beta.6` | Fabric, NeoForge, Forge | [port-26.3](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.3) |
-| 26.2 | `26.2.0-beta.6` | Fabric, NeoForge, Forge | [port-26.2](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.2) |
-| 26.1, 26.1.1, 26.1.2 | `26.1.0-beta.5` | Fabric, NeoForge, Forge | [port-26.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.1) |
+| 26.4.1 | [`26.4.1-beta.4`](https://github.com/TIGXR/ImmersivePortals-/releases/tag/v26.4.1-beta.4) | Fabric, NeoForge, Forge | [port-26.4.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4.1) |
+| 26.4 | [`26.4.0-beta.8`](https://github.com/TIGXR/ImmersivePortals-/releases/tag/v26.4.0-beta.8) | Fabric, NeoForge | [port-26.4](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.4) |
+| 26.3 | [`26.3.0-beta.7`](https://github.com/TIGXR/ImmersivePortals-/releases/tag/v26.3.0-beta.7) | Fabric, NeoForge, Forge | [port-26.3](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.3) |
+| 26.2 | [`26.2.0-beta.7`](https://github.com/TIGXR/ImmersivePortals-/releases/tag/v26.2.0-beta.7) | Fabric, NeoForge, Forge | [port-26.2](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.2) |
+| 26.1, 26.1.1, 26.1.2 | [`26.1.0-beta.6`](https://github.com/TIGXR/ImmersivePortals-/releases/tag/v26.1.0-beta.6) | Fabric, NeoForge, Forge | [port-26.1](https://github.com/TIGXR/ImmersivePortals-/tree/port-26.1) |
 
 The three 26.1 releases share one JAR per loader. Minecraft 26.4 and 26.4.1 have separate builds. Forge support returns in 26.4.1.
 
@@ -37,6 +37,12 @@ All builds include DimLib. Fabric and NeoForge bundle Cloth Config. Forge uses a
 | Fabric | Fabric Loader `0.20.1` and Fabric API `0.170.0+26.4.1` |
 | NeoForge | `26.4.1.1-beta` |
 | Forge | `26.4.1-68.0.0` |
+
+## Scaled portals
+
+If the game crashes as you walk between portals of different sizes, check your crash report for `Camera cannot be cast to` and `IECamera`. The 31 December update lets you finish crossing even when the camera cannot adjust immediately. Download the matching GitHub build from the table above.
+
+If the crash persists, please include your Minecraft version, loader, IPC version and crash report in [issue #6](https://github.com/TIGXR/ImmersivePortals-/issues/6).
 
 ## What changed on 30 December
 
