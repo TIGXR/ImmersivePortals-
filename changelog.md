@@ -1,3 +1,14 @@
+26.4.0-beta.8
+
+## Minecraft 26.4 · Fabric and NeoForge
+
+- Fixed a crash when walking between linked portals of different sizes. If the camera cannot adjust immediately, you still cross at the correct size.
+- We reproduced the crash on older builds where the error mentioned `IECamera`. If you still see it, please attach the crash report to [issue #6](https://github.com/TIGXR/ImmersivePortals-/issues/6).
+
+## Modpack and server owners
+
+Back up your world and replace the previous IPC JAR on both clients and servers. Use Java 25 and install Fabric API on Fabric.
+
 26.4.0-beta.7
 
 ## Minecraft 26.4 · Fabric and NeoForge
