@@ -41,13 +41,7 @@ public class ScaleUtils {
             double oldScale = getScale(player);
             doScalingForEntity(player, portal);
             double cameraRatio = oldScale > 0 ? getScale(player) / oldScale : 1.0;
-            
-            qouteall.imm_ptl.core.ducks.IECamera camera =
-                (qouteall.imm_ptl.core.ducks.IECamera) client.gameRenderer.mainCamera();
-            camera.ip_setCameraY(
-                ((float) (camera.ip_getCameraY() * cameraRatio)),
-                ((float) (camera.ip_getLastCameraY() * cameraRatio))
-            );
+            qouteall.imm_ptl.core.ducks.IECamera.scaleEyeHeightIfSupported(client.gameRenderer.mainCamera(), cameraRatio);
         }
     }
     
